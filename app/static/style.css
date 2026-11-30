@@ -73,9 +73,9 @@ code { background: #f0efea; padding: 1px 5px; border-radius: 4px; font-size: 13p
 .datafield label:first-child { margin-top: 12px; }
 
 /* Linkleiste auf der Projektseite */
-.chips { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 4px 0 18px; }
+.chips { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 18px; }
 .chipgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.chiplabel { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
+.chiplabel { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); width: 92px; flex: none; }
 .chiplabel.test { color: var(--wait); }
 .chiplabel.prod { color: var(--ok); }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px 5px 8px; border: 1px solid var(--line); border-radius: 99px;
