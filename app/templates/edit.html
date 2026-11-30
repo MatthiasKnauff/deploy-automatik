@@ -10,6 +10,15 @@
   <label class="check"><input type="radio" name="visibility" value="public" {{ 'checked' if not priv }}> öffentlich</label>
   <label class="check"><input type="radio" name="visibility" value="private" {{ 'checked' if priv }}> privat</label>
 </div>
+{% if not is_self %}
+{% set su_on = (f.get('std_user') == '1') if f else (envs and d[envs[0]].std_user) %}
+<div class="panel row" style="max-width:none">
+  <label class="check" style="margin:0"><input type="checkbox" name="std_user" value="1" {{ 'checked' if su_on }} {{ 'disabled' if not std }}>
+    Standard-Benutzer {% if std %}„{{ std[0] }}“{% endif %} anlegen</label>
+  <span class="small muted">{% if std %}bei Test und Produktiv, als Administrator:in, bei jedem Start mit dem Kennwort aus den Einstellungen
+  {% else %}– erst unter <a href="/einstellungen">Einstellungen</a> einen Standard-Benutzer anlegen{% endif %}</span>
+</div>
+{% endif %}
 <div class="grid2">
   {% for w in envs %}{% set e = d[w] %}
   <div class="envbox panel">

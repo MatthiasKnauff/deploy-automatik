@@ -120,7 +120,7 @@ def decrypt(value):
 
 
 # ------------------------------------------------------------ Einstellungen
-SECRET_SETTINGS = {"github_token", "npm_password"}
+SECRET_SETTINGS = {"github_token", "npm_password", "std_user_password"}
 
 
 def get_setting(key, default=""):

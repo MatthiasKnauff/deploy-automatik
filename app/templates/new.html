@@ -33,6 +33,9 @@
         <div><label>Datenordner im Container</label><input name="volume_path" value="{{ f.get('volume_path','/data') }}"></div>
       </div>
       <div class="hint">Datenordner leer lassen, wenn die App nichts speichern muss. Test und Produktiv bekommen getrennte Volumes.</div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" name="std_user" value="1" {{ 'checked' if std and f.get('std_user', '1') == '1' }} {{ 'disabled' if not std }}>
+        Standard-Benutzer {% if std %}„{{ std[0] }}“{% endif %} anlegen</label>
+      <div class="hint">{% if std %}Für Apps mit dem Kern des neuen Bauportals: das Konto wird bei jedem Start angelegt bzw. bekommt das Kennwort aus den Einstellungen.{% else %}Erst unter Einstellungen einen Standard-Benutzer anlegen.{% endif %}</div>
       <label>Sichtbarkeit</label>
       <div class="row">
         <label class="check"><input type="radio" name="visibility" value="public" {{ 'checked' if f.get('visibility','public') == 'public' }}> öffentlich</label>

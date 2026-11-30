@@ -23,6 +23,23 @@
   <span class="spacer"></span><a class="btn secondary" href="/selbst">Einrichten</a>
 </div>
 
+<form class="panel" method="post">
+  <input type="hidden" name="section" value="stduser">
+  <h2>Standard-Benutzer</h2>
+  <p class="small muted" style="margin-top:0">Wird in jedem Projekt mit dem Schalter „Standard-Benutzer anlegen“ als Administrator:in angelegt –
+  bei jedem Start der App mit genau diesem Kennwort. So kommst du immer hinein. Geht bei Apps mit dem Kern des neuen Bauportals
+  (z. B. Casalo, Vereinssoftware).</p>
+  <div class="grid2" style="gap:12px">
+    <div><label>Anmeldename</label><input name="std_user_name" value="{{ s.std_user_name }}" autocomplete="off" placeholder="z. B. matthias"></div>
+    <div></div>
+    <div><label>Kennwort</label><input type="password" name="std_user_password" autocomplete="new-password" placeholder="{{ '•••••••• gespeichert – leer lassen zum Behalten' if s.has_std_pw else 'mindestens 10 Zeichen' }}"></div>
+    <div><label>Kennwort wiederholen</label><input type="password" name="std_user_password2" autocomplete="new-password"></div>
+  </div>
+  <div class="hint">Ändern hier überträgt den neuen Zugang in alle Projekte mit eingeschaltetem Schalter (die Apps starten dafür kurz neu).
+  Ein in der App selbst geändertes Kennwort dieses Kontos gilt nur bis zum nächsten Neustart.</div>
+  <p><button>Speichern</button></p>
+</form>
+
 <div class="grid2">
 <form class="panel" method="post">
   <input type="hidden" name="section" value="github">

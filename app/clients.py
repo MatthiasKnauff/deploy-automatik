@@ -270,9 +270,9 @@ class Portainer:
             raise ApiError(f"Hilfscontainer {name} fehlgeschlagen: {logs.strip() or res}")
         return cid, logs
 
-    def logs(self, endpoint_id, name):
-        r = self._req("GET", f"/api/endpoints/{endpoint_id}/docker/containers/{name}/logs",
-                      params={"stdout": 1, "stderr": 1}, ok=(200, 404))
+    def logs(self, endpoint_id, name, since=None):
+        params = {"stdout": 1, "stderr": 1, **({"since": since} if since else {})}
+        r = self._req("GET", f"/api/endpoints/{endpoint_id}/docker/containers/{name}/logs", params=params, ok=(200, 404))
         return _docker_logs(r.content) if r.status_code == 200 else ""
 
     def remove(self, endpoint_id, name):
@@ -409,10 +409,10 @@ class Portainer:
         cs = self._req("GET", f"/api/endpoints/{endpoint_id}/docker/containers/json", params={"all": 1, "filters": flt}).json()
         return sorted({int(p["PublicPort"]) for c in cs for p in c.get("Ports", []) if p.get("PublicPort")})
 
-    def project_logs(self, endpoint_id, project):
+    def project_logs(self, endpoint_id, project, since=None):
         flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
         cs = self._req("GET", f"/api/endpoints/{endpoint_id}/docker/containers/json", params={"all": 1, "filters": flt}).json()
-        return "\n".join(self.logs(endpoint_id, c["Id"]) for c in cs)
+        return "\n".join(self.logs(endpoint_id, c["Id"], since) for c in cs)
 
     def update_file_stack(self, stack_id, endpoint_id, env):
         """Stack aus einer Compose-Datei (ohne Git) mit neuer Umgebung neu ausrollen."""

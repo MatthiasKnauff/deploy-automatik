@@ -188,6 +188,7 @@ def new_project():
                 poll = 1
             envs[which] = {"server_id": sid, "server_name": srv["name"] if srv else "",
                            "host": srv["host"] if srv else "", "host_port": hport, "poll": poll,
+                           "std_user": f.get("std_user") == "1" and bool(runner.std_user()),
                            "domain": domain, "env": env, "volume_name": f"{slug}-{which}",
                            "data_path": _volume_location(srv, f"{slug}-{which}") if srv else ""}
         if f.get("test_server") and f.get("test_server") == f.get("prod_server") \
@@ -218,7 +219,7 @@ def new_project():
         if errors:
             for e in errors:
                 flash(e, "fehler")
-            return render_template("new.html", servers=servers, owner=owner, f=f)
+            return render_template("new.html", servers=servers, owner=owner, f=f, std=runner.std_user())
         data = {
             "name": name, "slug": slug, "owner": owner, "description": f.get("description", "").strip(),
             "private": f.get("visibility") == "private", "template": f.get("template", "python"),
@@ -231,7 +232,7 @@ def new_project():
             db.add_log(pid, "ZIP: " + ", ".join(notes))
         runner.start(pid)
         return redirect(url_for("project", pid=pid))
-    return render_template("new.html", servers=servers, owner=owner, f=f)
+    return render_template("new.html", servers=servers, owner=owner, f=f, std=runner.std_user())
 
 
 # ------------------------------------------------------------------ Projekt
@@ -302,7 +303,7 @@ def project_edit(pid):
         f = request.form
         if runner.is_running(pid):
             flash("Die Einrichtung läuft gerade – bitte kurz warten.", "fehler")
-            return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f)
+            return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f, std=runner.std_user())
         errors, changes, new = [], {}, {}
         keys_before = set().union(*[set(d[w].get("env") or {}) for w in envs])
         for w in envs:
@@ -329,8 +330,9 @@ def project_edit(pid):
             except ValueError as ex:
                 errors.append(f"{label}: {ex}")
                 poll = old_poll
+            su = f.get("std_user") == "1"
             ch = {"domain": dom != (e.get("domain") or ""), "port": port != int(e["host_port"]),
-                  "env": env != (e.get("env") or {}), "poll": poll != old_poll}
+                  "env": env != (e.get("env") or {}), "poll": poll != old_poll, "user": su != bool(e.get("std_user"))}
             if ch["port"]:
                 srv = db.server(e["server_id"])
                 try:
@@ -340,7 +342,7 @@ def project_edit(pid):
                         errors.append(f"{label}: Port {port} auf {srv['name']} ist schon von „{owner}“ belegt.")
                 except Exception as ex:  # noqa: BLE001
                     errors.append(f"{label}: Server nicht erreichbar ({ex}).")
-            e.update(domain=dom, host_port=port, env=env, poll=poll)
+            e.update(domain=dom, host_port=port, env=env, poll=poll, std_user=su)
             new[w] = e
             if any(ch.values()):
                 changes[w] = ch
@@ -350,7 +352,7 @@ def project_edit(pid):
         if errors:
             for e in errors:
                 flash(e, "fehler")
-            return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f)
+            return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f, std=runner.std_user())
         private = (f.get("visibility") == "private") if f.get("visibility") else bool(d.get("private"))
         vis_changed = private != bool(d.get("private"))
         if not changes and not vis_changed:
@@ -363,11 +365,11 @@ def project_edit(pid):
         for w, ch in changes.items():
             label = "Test" if w == "test" else "Produktiv"
             was = [n for n, k in (("Domain", "domain"), ("Port", "port"), ("Umgebungsvariablen", "env"),
-                                  ("automatisches Abfragen", "poll")) if ch[k]]
+                                  ("automatisches Abfragen", "poll"), ("Standard-Benutzer", "user")) if ch[k]]
             db.add_log(pid, f"{label}: geändert – {', '.join(was)}")
         runner.apply_settings(pid, changes, keys_after != keys_before, private if vis_changed else None)
         return redirect(url_for("project", pid=pid))
-    return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f={})
+    return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f={}, std=runner.std_user())
 
 
 @app.route("/projekt/<int:pid>/zugang", methods=["GET", "POST"])
@@ -614,6 +616,28 @@ def settings():
     if request.method == "POST":
         section = request.form.get("section")
         f = request.form
+        if section == "stduser":
+            name, pw, pw2 = f.get("std_user_name", "").strip(), f.get("std_user_password", ""), f.get("std_user_password2", "")
+            if pw and (len(pw) < 10 or pw != pw2):
+                flash("Kennwort: mindestens 10 Zeichen, beide Eingaben gleich.", "fehler")
+                return redirect(url_for("settings"))
+            changed = name != db.get_setting("std_user_name") or bool(pw)
+            db.set_setting("std_user_name", name)
+            if pw:
+                db.set_setting("std_user_password", pw)
+            if not name:
+                db.set_setting("std_user_password", "")
+            n = 0
+            if changed:
+                for p in db.projects():
+                    ws = [w for w in ("test", "prod") if p["data"].get(w) and p["data"][w].get("std_user")]
+                    if ws:
+                        db.add_log(p["id"], "Standard-Benutzer in den Einstellungen geändert – wird übernommen")
+                        runner.apply_settings(p["id"], {w: {"domain": False, "port": False, "env": False, "poll": False,
+                                                            "user": True} for w in ws}, False)
+                        n += 1
+            flash("Standard-Benutzer gespeichert." + (f" Wird in {n} Projekt(en) übernommen (Neustart der Apps)." if n else ""), "ok")
+            return redirect(url_for("settings"))
         if section == "github":
             if f.get("github_token"):
                 db.set_setting("github_token", f["github_token"].strip())
@@ -637,6 +661,8 @@ def settings():
         return redirect(url_for("settings"))
     s = {k: db.get_setting(k) for k in ("github_owner",)}
     s["has_token"] = bool(db.get_setting("github_token"))
+    s["std_user_name"] = db.get_setting("std_user_name")
+    s["has_std_pw"] = bool(db.get_setting("std_user_password"))
     pxs = {x["id"]: x for x in db.proxies()}
     return render_template("settings.html", s=s, servers=db.servers(), proxies=list(pxs.values()), pxs=pxs)
 

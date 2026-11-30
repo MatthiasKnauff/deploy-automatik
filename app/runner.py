@@ -293,10 +293,22 @@ def _registry(c, pt, srv):
     return login, token
 
 
+def std_user():
+    """Standard-Benutzer aus den Einstellungen (Anmeldename, Kennwort) – oder None."""
+    name, pw = db.get_setting("std_user_name"), db.get_setting("std_user_password")
+    return (name, pw) if name and pw else None
+
+
+def _std_env(e):
+    su = std_user() if e.get("std_user") else None
+    # Die Apps mit dem Kern des neuen Bauportals legen das Konto bei jedem Start an bzw. setzen sein Kennwort
+    return {"NOTFALL_ANMELDENAME": su[0], "NOTFALL_KENNWORT": su[1]} if su else {}
+
+
 def _stack_env(e):
     if e.get("adopted"):  # übernommene App: Umgebung genau so, wie sie im Stack steht
-        return dict(e.get("env") or {})
-    env = {"HOST_PORT": e["host_port"], **e.get("env", {})}
+        return {**dict(e.get("env") or {}), **_std_env(e)}
+    env = {"HOST_PORT": e["host_port"], **e.get("env", {}), **_std_env(e)}
     if e.get("volume_name"):
         env["VOLUME_NAME"] = e["volume_name"]
     return env
@@ -527,13 +539,16 @@ def apply_settings(pid, changes, keys_changed, private=None):
                 e, srv = c.env(which)
                 stack_id = c.p.get(f"{which}_stack_id")
                 git = e.get("stack_type") != "file"
-                if ch.get("poll") and stack_id and git and not (ch["port"] or ch["env"]):
+                neu = ch["port"] or ch["env"] or ch.get("user")
+                if ch.get("poll") and stack_id and git and not neu:
                     c.portainer(srv).update_git_stack(stack_id, srv["endpoint_id"], _ref(c, which), _stack_env(e),
                                                       _auth(c), interval_of(e))
                     c.log(f"{label}: {_poll_text(e)}")
-                if (ch["port"] or ch["env"]) and stack_id:
+                if neu and stack_id:
                     _redeploy(c, which, _stack_env(e))
                     c.log(f"{label}: Stack mit den neuen Einstellungen neu gestartet")
+                    if ch.get("user") and e.get("std_user"):
+                        _check_std_user(c, which)
                     if ch.get("poll") and git:
                         c.portainer(srv).update_git_stack(stack_id, srv["endpoint_id"], _ref(c, which), _stack_env(e),
                                                           _auth(c), interval_of(e))
@@ -841,6 +856,36 @@ def _move(pid, which, target_sid, port, remove_old):
     finally:
         with _running_lock:
             _running.discard(pid)
+
+
+def _check_std_user(c, which):
+    """Nach dem Neustart im Protokoll der App nachsehen, ob der Standard-Benutzer angelegt wurde."""
+    label = "Test" if which == "test" else "Produktiv"
+    e, srv = c.env(which)
+    pt, name = c.portainer(srv), _stack_name(c, which)
+    stack_id = c.p.get(f"{which}_stack_id")
+    compose = pt.stack_file(stack_id) if stack_id else ""
+    if compose and "NOTFALL_KENNWORT" not in compose:
+        c.log(f"✗ {label}: Die App kann den Standard-Benutzer nicht anlegen – in ihrer Compose-Datei fehlen "
+              "NOTFALL_ANMELDENAME: ${NOTFALL_ANMELDENAME:-} und NOTFALL_KENNWORT: ${NOTFALL_KENNWORT:-} beim Dienst „app“")
+        return
+    seit, bis, meldung = time.time() - 5, time.time() + NOTFALL_WARTEN, ""
+    while time.time() < bis and not meldung:
+        time.sleep(5)
+        try:
+            zeilen = [z for z in pt.project_logs(srv["endpoint_id"], name, since=int(seit)).splitlines()
+                      if "Notfallzugang" in z]
+        except ApiError:
+            zeilen = []
+        meldung = zeilen[-1].strip() if zeilen else ""
+    su = std_user()
+    if "gesetzt" in meldung:
+        c.log(f"✓ {label}: Standard-Benutzer „{su[0] if su else ''}“ ist angelegt bzw. hat das Kennwort aus den Einstellungen")
+    elif meldung:
+        c.log(f"✗ {label}: {meldung.split('Notfallzugang:', 1)[-1].strip()}")
+    else:
+        c.log(f"✗ {label}: Keine Rückmeldung der App – sie kennt den Standard-Benutzer vermutlich nicht "
+              "(nur Apps mit dem Kern des neuen Bauportals, z. B. Casalo, Vereinssoftware)")
 
 
 def _set_visibility(c, private):
