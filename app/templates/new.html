@@ -61,6 +61,12 @@
       <label>Daten</label>
       <div class="hint" id="{{ which }}_data_hint" style="margin-top:0">Named Volume „…-{{ which }}“ im Docker-Datenordner des Servers.</div>
     </div>
+    <label>Automatisch aktualisieren</label>
+    <div class="row" style="flex-wrap:nowrap">
+      <label class="check"><input type="checkbox" name="{{ which }}_poll_on" value="1" {{ 'checked' if (f.get(which ~ '_poll_on', '1') == '1') }}> Portainer prüft alle</label>
+      <input name="{{ which }}_poll_min" value="{{ f.get(which ~ '_poll_min', '1') }}" inputmode="numeric" style="width:70px"> Minuten
+    </div>
+    <div class="hint">Ohne Haken holst du neue Versionen in Portainer selbst („Pull and redeploy“).</div>
     <label>Umgebungsvariablen (optional)</label>
     <textarea name="{{ which }}_env" placeholder="NAME=Wert">{{ f.get(which ~ '_env','') }}</textarea>
   </div>

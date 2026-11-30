@@ -72,6 +72,11 @@ Einstellungen → „Diese App selbst“ → Server wählen, auf dem sie läuft.
 Klappt der Stack nicht, startet die alte Instanz automatisch wieder. Danach kommt jede neue Version
 über eine Freigabe. Den angehaltenen Container `deploy-automatik-alt` und das alte Volume kannst du löschen.
 
+## Automatisch aktualisieren
+
+Je Server stellst du ein, ob und wie oft Portainer im Repository nach einer neuen Version schaut (Standard: jede Minute).
+Ohne Haken holst du neue Versionen in Portainer selbst („Pull and redeploy“). Nachträglich: Projekt → „Einstellungen bearbeiten“.
+
 ## So läuft es danach
 
 - **Push auf `main`** → Pipeline baut das Image, schreibt den Zweig `deploy-test` → Portainer

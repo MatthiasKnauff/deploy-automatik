@@ -6,7 +6,7 @@ import time
 import traceback
 
 from . import db
-from .clients import ApiError, GitHub, Portainer, ProxyManager
+from .clients import ApiError, GitHub, Portainer, ProxyManager, interval_of
 from .generator import compose_template, generate, generate_self
 
 SELF_NAME = "deploy-automatik"
@@ -285,11 +285,17 @@ def _stack(c, which):
     login, token = _registry(c, pt, srv)
     auth = (login, token) if c.p["private"] else None
     st = pt.create_git_stack(srv["endpoint_id"], name, c.p["clone_url"], f"refs/heads/deploy-{which}",
-                             _stack_env(e), auth)
+                             _stack_env(e), auth, interval_of(e))
     c.save(**{key: st.get("Id")})
     url = f"http://{srv['host']}:{e['host_port']}"
     data = f", Daten im Volume {e['volume_name']}" if e.get("volume_name") else ""
-    return f"Stack {name} auf {srv['name']} läuft – {url}{data} (Portainer prüft jede Minute auf Neues)"
+    return f"Stack {name} auf {srv['name']} läuft – {url}{data} ({_poll_text(e)})"
+
+
+def _poll_text(e):
+    n = int(e.get("poll", 1) or 0)
+    return "automatisches Abfragen aus – Updates in Portainer von Hand" if n == 0 else \
+        "Portainer prüft jede Minute auf Neues" if n == 1 else f"Portainer prüft alle {n} Minuten auf Neues"
 
 
 def _proxy(c, which):
@@ -405,7 +411,7 @@ def step_self_switch(c):
         raise ApiError(f"Container „{SELF_NAME}“ auf {srv['name']} nicht gefunden.")
     login, token = _registry(c, pt, srv)
     auth = (login, token) if c.p["private"] else None
-    body = Portainer.stack_body(SELF_NAME, c.p["clone_url"], "refs/heads/deploy-prod", _stack_env(e), auth)
+    body = Portainer.stack_body(SELF_NAME, c.p["clone_url"], "refs/heads/deploy-prod", _stack_env(e), auth, interval_of(e))
     url1, url2 = pt.stack_urls(ep)
     db.set_step(c.pid, "self_switch", "läuft",
                 "Umstieg läuft – die Oberfläche ist gleich etwa eine Minute weg und kommt dann von selbst wieder.")
@@ -474,12 +480,22 @@ def apply_settings(pid, changes, keys_changed):
                 label = "Test" if which == "test" else "Produktiv"
                 e, srv = c.env(which)
                 stack_id = c.p.get(f"{which}_stack_id")
+                if ch.get("poll") and stack_id and not (ch["port"] or ch["env"]):
+                    pt = c.portainer(srv)
+                    login, token = c.gh.user()[0], db.get_setting("github_token")
+                    pt.update_git_stack(stack_id, srv["endpoint_id"], f"refs/heads/deploy-{which}", _stack_env(e),
+                                        (login, token) if c.p["private"] else None, interval_of(e))
+                    c.log(f"{label}: {_poll_text(e)}")
                 if (ch["port"] or ch["env"]) and stack_id:
                     pt = c.portainer(srv)
                     login, token = c.gh.user()[0], db.get_setting("github_token")
                     pt.redeploy_git_stack(stack_id, srv["endpoint_id"], f"refs/heads/deploy-{which}", _stack_env(e),
                                           (login, token) if c.p["private"] else None)
                     c.log(f"{label}: Stack mit den neuen Einstellungen neu gestartet")
+                    if ch.get("poll"):
+                        pt.update_git_stack(stack_id, srv["endpoint_id"], f"refs/heads/deploy-{which}", _stack_env(e),
+                                            (login, token) if c.p["private"] else None, interval_of(e))
+                        c.log(f"{label}: {_poll_text(e)}")
                 if ch["port"] and not ch["domain"] and c.p.get(f"{which}_proxy_id"):
                     c.npm().update_forward(c.p[f"{which}_proxy_id"], srv["host"], e["host_port"])
                     c.log(f"{label}: Proxy-Host zeigt jetzt auf {srv['host']}:{e['host_port']}")

@@ -13,6 +13,12 @@
     {% endif %}
     <label>Domain</label>
     <input name="{{ w }}_domain" value="{{ f.get(w ~ '_domain', e.domain or '') }}" placeholder="{{ 'zuhause-test.knauff.info' if w == 'test' else 'zuhause.knauff.info' }}">
+    {% set poll = (e.poll if e.poll is defined else 1) %}
+    <label>Automatisch aktualisieren</label>
+    <div class="row" style="flex-wrap:nowrap">
+      <label class="check"><input type="checkbox" name="{{ w }}_poll_on" value="1" {{ 'checked' if (f.get(w ~ '_poll_on') == '1' if f else poll > 0) }}> Portainer prüft alle</label>
+      <input name="{{ w }}_poll_min" value="{{ f.get(w ~ '_poll_min', poll if poll > 0 else 1) }}" inputmode="numeric" style="width:70px"> Minuten
+    </div>
     {% if not is_self %}
     <label>Umgebungsvariablen</label>
     <textarea name="{{ w }}_env" rows="6" placeholder="NAME=Wert">{{ f.get(w ~ '_env', e.env | envtext) }}</textarea>
@@ -26,6 +32,7 @@
     <li>Port oder Werte geändert: der Portainer-Stack startet mit den neuen Einstellungen neu, der Proxy-Host zeigt auf den neuen Port.</li>
     <li>Variable neu oder entfernt: die Compose-Vorlage im Repository wird angepasst – der Testserver hat sie nach dem nächsten Build, der Produktivserver nach der nächsten Freigabe.</li>
     <li>Domain neu: normaler Proxy-Host mit SSL. Geändert: der bisherige wird ersetzt. Leer: wird entfernt.</li>
+    <li>Automatisch aktualisieren: Portainer fragt im eingestellten Abstand, ob es eine neue Version gibt. Ohne Haken holst du Updates in Portainer selbst.</li>
     <li>Ist der Produktivserver noch nicht eingerichtet, gelten die Werte, sobald er nach der ersten Freigabe angelegt wird.</li>
   </ul>
 </div>

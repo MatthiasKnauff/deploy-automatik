@@ -155,6 +155,16 @@ def _docker_logs(raw):
     return b"".join(out).decode("utf-8", "replace")
 
 
+def interval_of(e):
+    """Abfrage-Intervall eines Ziels: e["poll"] = Minuten, 0 = aus (ältere Projekte: 1 Minute)."""
+    n = int(e.get("poll", 1) or 0)
+    return f"{n}m" if n > 0 else None
+
+
+def auto_update(interval):
+    return {"interval": interval, "forcePullImage": True, "forceUpdate": True} if interval else None
+
+
 class Portainer:
     def __init__(self, url, api_key, verify_tls=True):
         self.url = url.rstrip("/")
@@ -296,7 +306,7 @@ class Portainer:
             "repositoryUsername": auth[0] if auth else "",
             "repositoryPassword": auth[1] if auth else "",
             "env": [{"name": k, "value": str(v)} for k, v in env.items()],
-            "autoUpdate": {"interval": interval, "forcePullImage": True, "forceUpdate": True},
+            "autoUpdate": auto_update(interval),
             "tlsskipVerify": False,
             "fromAppTemplate": False,
         }
@@ -304,6 +314,15 @@ class Portainer:
     def stack_urls(self, endpoint_id):
         return (f"{self.url}/api/stacks/create/standalone/repository?endpointId={endpoint_id}",
                 f"{self.url}/api/stacks?type=2&method=repository&endpointId={endpoint_id}")
+
+    def update_git_stack(self, stack_id, endpoint_id, ref, env, auth=None, interval="1m"):
+        """Einstellungen eines Git-Stacks ändern, ohne neu auszurollen – v. a. das automatische Abfragen.
+        Portainer übernimmt dabei auch Umgebung und Zugangsdaten, darum werden sie immer mitgeschickt."""
+        body = {"autoUpdate": auto_update(interval), "env": [{"name": k, "value": str(v)} for k, v in env.items()],
+                "prune": False, "repositoryReferenceName": ref, "repositoryAuthentication": bool(auth),
+                "repositoryUsername": auth[0] if auth else "", "repositoryPassword": auth[1] if auth else "",
+                "tlsSkipVerify": False}
+        self._req("PUT", f"/api/stacks/{stack_id}/git", params={"endpointId": endpoint_id}, json=body)
 
     def redeploy_git_stack(self, stack_id, endpoint_id, ref, env, auth=None):
         """Stack mit neuer Umgebung neu ausrollen (Portainer speichert die Umgebung dabei mit)."""

@@ -107,6 +107,19 @@ def _slugify(s):
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:60]
 
 
+def _parse_poll(f, which, current=1):
+    """Automatisches Abfragen: Haken + Minuten -> Minuten (0 = aus)."""
+    if f.get(f"{which}_poll_on") != "1":
+        return 0
+    try:
+        n = int(f.get(f"{which}_poll_min") or current or 1)
+    except ValueError:
+        raise ValueError("Minuten für das automatische Abfragen ungültig")
+    if not 1 <= n <= 1440:
+        raise ValueError("Minuten für das automatische Abfragen: 1 bis 1440")
+    return n
+
+
 def _parse_env(text):
     env = {}
     for line in (text or "").splitlines():
@@ -167,8 +180,13 @@ def new_project():
             except ValueError as e:
                 errors.append(f"{label}: {e}")
                 env = {}
+            try:
+                poll = _parse_poll(f, which)
+            except ValueError as e:
+                errors.append(f"{label}: {e}")
+                poll = 1
             envs[which] = {"server_id": sid, "server_name": srv["name"] if srv else "",
-                           "host": srv["host"] if srv else "", "host_port": hport,
+                           "host": srv["host"] if srv else "", "host_port": hport, "poll": poll,
                            "domain": domain, "env": env, "volume_name": f"{slug}-{which}",
                            "data_path": _volume_location(srv, f"{slug}-{which}") if srv else ""}
         if f.get("test_server") and f.get("test_server") == f.get("prod_server") \
@@ -295,7 +313,14 @@ def project_edit(pid):
                     env = _parse_env(f.get(f"{w}_env"))
                 except ValueError as ex:
                     errors.append(f"{label}: {ex}")
-            ch = {"domain": dom != (e.get("domain") or ""), "port": port != int(e["host_port"]), "env": env != (e.get("env") or {})}
+            old_poll = int(e.get("poll", 1) or 0)
+            try:
+                poll = _parse_poll(f, w, old_poll or 1)
+            except ValueError as ex:
+                errors.append(f"{label}: {ex}")
+                poll = old_poll
+            ch = {"domain": dom != (e.get("domain") or ""), "port": port != int(e["host_port"]),
+                  "env": env != (e.get("env") or {}), "poll": poll != old_poll}
             if ch["port"]:
                 srv = db.server(e["server_id"])
                 try:
@@ -305,7 +330,7 @@ def project_edit(pid):
                         errors.append(f"{label}: Port {port} auf {srv['name']} ist schon von „{owner}“ belegt.")
                 except Exception as ex:  # noqa: BLE001
                     errors.append(f"{label}: Server nicht erreichbar ({ex}).")
-            e.update(domain=dom, host_port=port, env=env)
+            e.update(domain=dom, host_port=port, env=env, poll=poll)
             new[w] = e
             if any(ch.values()):
                 changes[w] = ch
@@ -323,7 +348,8 @@ def project_edit(pid):
         db.update_project_data(pid, **new)
         for w, ch in changes.items():
             label = "Test" if w == "test" else "Produktiv"
-            was = [n for n, k in (("Domain", "domain"), ("Port", "port"), ("Umgebungsvariablen", "env")) if ch[k]]
+            was = [n for n, k in (("Domain", "domain"), ("Port", "port"), ("Umgebungsvariablen", "env"),
+                                  ("automatisches Abfragen", "poll")) if ch[k]]
             db.add_log(pid, f"{label}: geändert – {', '.join(was)}")
         runner.apply_settings(pid, changes, keys_after != keys_before)
         return redirect(url_for("project", pid=pid))
@@ -543,7 +569,7 @@ def self_setup():
                 "private": f.get("visibility") == "private", "template": "self", "container_port": 8000,
                 "volume_path": "/data", "test": None,
                 "prod": {"server_id": srv["id"], "server_name": srv["name"], "host": srv["host"], "host_port": port,
-                         "domain": "", "env": {}, "volume_name": runner.SELF_NAME,
+                         "domain": "", "env": {}, "poll": 1, "volume_name": runner.SELF_NAME,
                          "data_path": _volume_location(srv, runner.SELF_NAME)}}
         pid = db.create_project("Deploy-Automatik", slug, data, runner.SELF_STEPS)
         db.add_log(pid, f"Umstieg auf GitHub/Portainer angelegt: {owner}/{slug}")
