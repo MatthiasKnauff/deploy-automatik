@@ -265,8 +265,7 @@ def _links(p):
                 links[f"{w}_proxy"] = f"{npm.rstrip('/')}/nginx/proxy"
     if d.get("files_commit"):
         try:
-            rel = GitHub(db.get_setting("github_token")).latest_release(d["owner"], d["slug"])
-            tag = rel["tag_name"] if rel else None
+            tag = GitHub(db.get_setting("github_token")).latest_version(d["owner"], d["slug"])
         except Exception:  # noqa: BLE001
             tag = None
         links["current"] = tag

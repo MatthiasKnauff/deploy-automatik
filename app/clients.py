@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import time
 
 import requests
@@ -131,6 +132,17 @@ class GitHub:
     def delete_package(self, owner, package, org):
         base = f"/orgs/{owner}/packages" if org else "/user/packages"
         self._req("DELETE", f"{base}/container/{requests.utils.quote(package, safe='')}", ok=(204, 404))
+
+    def latest_version(self, owner, name):
+        """Höchste Versionsnummer vX.Y.Z unter den Tags – so zählt auch die Pipeline (meta.sh).
+        Freigaben als Vorabversion oder nur als Tag werden damit genauso erkannt."""
+        tags = self._req("GET", f"/repos/{owner}/{name}/tags", params={"per_page": 100}).json()
+        best = None
+        for t in tags:
+            m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", t.get("name", ""))
+            if m and (best is None or tuple(map(int, m.groups())) > best[0]):
+                best = (tuple(map(int, m.groups())), t["name"])
+        return best[1] if best else None
 
     def latest_release(self, owner, name):
         r = self._req("GET", f"/repos/{owner}/{name}/releases/latest", ok=(200, 404))

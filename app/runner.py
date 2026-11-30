@@ -334,8 +334,8 @@ def _proxy(c, which):
 
 def step_release(c):
     if c.gh.branch_exists(c.owner, c.slug, "deploy-prod"):
-        rel = c.gh.latest_release(c.owner, c.slug)
-        return f"freigegeben: {rel['tag_name']}" if rel else "freigegeben"
+        tag = c.gh.latest_version(c.owner, c.slug)
+        return f"freigegeben: {tag}" if tag else "freigegeben"
     raise Wait("Sobald du in GitHub ein Release freigibst, richtet die App den Produktivserver ein "
                "(sie schaut jede Minute nach).")
 
