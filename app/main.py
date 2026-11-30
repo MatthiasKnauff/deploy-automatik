@@ -575,7 +575,8 @@ def project_delete(pid):
         if runner.is_running(pid):
             flash("Die Einrichtung läuft gerade – bitte kurz warten.", "fehler")
             return redirect(url_for("project_delete", pid=pid))
-        was = set() if is_self else {k for k, _ in PURGE_PARTS if request.form.get(k)}
+        nur_liste = is_self or request.form.get("aktion") == "liste"
+        was = set() if nur_liste else {k for k, _ in PURGE_PARTS if request.form.get(k)}
         if was and request.form.get("bestaetigung", "").strip() != p["slug"]:
             flash(f"Zum Löschen bitte „{p['slug']}“ eintippen.", "fehler")
             return redirect(url_for("project_delete", pid=pid))

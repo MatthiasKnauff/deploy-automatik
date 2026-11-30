@@ -20,8 +20,13 @@
   <label style="margin-top:16px">Zum Bestätigen <strong>{{ d.slug }}</strong> eintippen</label>
   <input name="bestaetigung" autocomplete="off">
   <div class="hint" style="color:var(--err)">Das lässt sich nicht rückgängig machen – auch die Daten in den Volumes sind danach weg.</div>
-  <p class="row"><button class="danger">Ausgewähltes löschen</button> <a href="/projekt/{{ p.id }}">Abbrechen</a></p>
-  <div class="hint">Nichts angehakt = nur aus der Liste entfernen, alles andere bleibt bestehen.</div>
+  <p class="row"><button class="danger" name="aktion" value="loeschen">Ausgewähltes löschen</button> <a href="/projekt/{{ p.id }}">Abbrechen</a></p>
+</form>
+<form method="post" class="panel" style="max-width:680px">
+  <strong>Nur aus der Liste entfernen</strong>
+  <p class="small muted" style="margin:4px 0 10px">Es wird nichts gelöscht – Stacks, Daten, Proxy-Hosts und Repository bleiben genau so bestehen.
+  Praktisch, wenn beim Übernehmen etwas vertauscht wurde: danach einfach neu übernehmen.</p>
+  <button class="secondary" name="aktion" value="liste">Nur aus der Liste entfernen</button>
   {% endif %}
 </form>
 {% endblock %}
