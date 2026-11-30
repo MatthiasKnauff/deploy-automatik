@@ -140,11 +140,20 @@ class Ctx:
             raise ApiError("Der gewählte Docker-Server existiert nicht mehr in den Einstellungen.")
         return Portainer(server["url"], server["api_key"], server["verify_tls"])
 
-    def npm(self):
-        url = db.get_setting("npm_url")
-        if not url:
+    def npm_cfg(self, srv=None, npm_id=None):
+        px = db.proxy(npm_id) if npm_id else db.proxy_for_server(srv)
+        if not px:
             raise ApiError("Kein Nginx Proxy Manager in den Einstellungen hinterlegt.")
-        return ProxyManager(url, db.get_setting("npm_email"), db.get_setting("npm_password"))
+        return px
+
+    def npm(self, srv=None, npm_id=None):
+        px = self.npm_cfg(srv, npm_id)
+        return ProxyManager(px["url"], px["email"], px["password"])
+
+    def npm_of(self, which):
+        """Proxy Manager, in dem der Proxy-Host dieses Ziels liegt (bei älteren Projekten: der des Servers)."""
+        e, srv = self.env(which)
+        return self.npm(srv, self.p.get(f"{which}_proxy_npm"))
 
 
 # ------------------------------------------------------------------- Schritte
@@ -184,13 +193,13 @@ def step_check(c):
     if c.p.get("test") and c.p["test"]["server_id"] == c.p["prod"]["server_id"]:
         if int(c.p["test"]["host_port"]) == int(c.p["prod"]["host_port"]):
             problems.append("Test und Produktiv laufen auf demselben Server mit demselben Port.")
-    domains = [c.p[w]["domain"] for w in _which(c) if c.p[w].get("domain")]
-    if domains:
+    for w in _which(c):
+        e, srv = c.env(w)
+        if not e.get("domain"):
+            continue
         try:
-            npm = c.npm()
-            for d in domains:
-                if npm.find_host(d):
-                    problems.append(f"Domain {d} ist im Proxy Manager schon vergeben.")
+            if c.npm(srv).find_host(e["domain"]):
+                problems.append(f"Domain {e['domain']} ist im Proxy Manager schon vergeben.")
         except ApiError as ex:
             problems.append(str(ex))
     if problems:
@@ -307,7 +316,8 @@ def _proxy(c, which):
         raise Skip("schon angelegt")
     if not e.get("domain") and not old_id:
         raise Skip("keine Domain angegeben")
-    npm = c.npm()
+    px = c.npm_cfg(srv)
+    npm = c.npm(npm_id=px["id"])
     result = "Domain entfernt"
     if e.get("domain"):
         existing = npm.find_host(e["domain"])
@@ -317,18 +327,18 @@ def _proxy(c, which):
                                f"{existing.get('forward_host')}:{existing.get('forward_port')}.")
             new_id, result = existing["id"], f"{e['domain']} war schon richtig eingetragen"
         else:
-            cert = db.get_setting("npm_certificate", "new")
-            host, note = npm.create_host(e["domain"], srv["host"], e["host_port"], cert, db.get_setting("npm_le_email"))
+            host, note = npm.create_host(e["domain"], srv["host"], e["host_port"], px["certificate"], px["le_email"])
             new_id, result = host.get("id"), f"{e['domain']} → {srv['host']}:{e['host_port']}"
             if note:
                 c.log(note)
                 result += " (ohne SSL, siehe Protokoll)"
     else:
         new_id = None
-    if old_id and old_id != new_id:
-        npm.delete_host(old_id)
+    old_npm = c.p.get(f"{which}_proxy_npm") or px["id"]
+    if old_id and (old_id != new_id or old_npm != px["id"]):
+        c.npm(npm_id=old_npm).delete_host(old_id)
         c.log(f"Bisherigen Proxy-Host {old_dom or old_id} entfernt")
-    c.save(**{key_id: new_id, key_dom: e.get("domain") or None})
+    c.save(**{key_id: new_id, key_dom: e.get("domain") or None, f"{which}_proxy_npm": px["id"] if new_id else None})
     return result
 
 
@@ -508,7 +518,7 @@ def apply_settings(pid, changes, keys_changed):
                                             (login, token) if c.p["private"] else None, interval_of(e))
                         c.log(f"{label}: {_poll_text(e)}")
                 if ch["port"] and not ch["domain"] and c.p.get(f"{which}_proxy_id"):
-                    c.npm().update_forward(c.p[f"{which}_proxy_id"], srv["host"], e["host_port"])
+                    c.npm_of(which).update_forward(c.p[f"{which}_proxy_id"], srv["host"], e["host_port"])
                     c.log(f"{label}: Proxy-Host zeigt jetzt auf {srv['host']}:{e['host_port']}")
                 if ch["domain"]:
                     db.set_step(pid, f"{which}_proxy", "offen", "")
@@ -633,7 +643,7 @@ def purge(pid, was):
             schritt(f"{label}: Images {image_base}… auf {srv['name']} gelöscht", images)
         if "proxy" in was and c.p.get(f"{which}_proxy_id"):
             def proxy():
-                npm = c.npm()
+                npm = c.npm_of(which)
                 host = npm.host(c.p[f"{which}_proxy_id"])
                 if not host:
                     return
@@ -663,6 +673,147 @@ def purge(pid, was):
     for st, text in lines:
         c.log(("✓ " if st == "ok" else "✗ ") + text)
     return ok, lines
+
+
+# ------------------------------------------------------------------ Umzug
+def move(pid, which, target_sid, port, remove_old):
+    """Ein Ziel (Test oder Produktiv) eines Projekts komplett auf einen anderen Docker-Server umziehen:
+    alten Stack anhalten, alle Volumes mit Daten übertragen, Stack auf dem neuen Server anlegen, Proxy-Host umstellen,
+    danach den alten Server aufräumen. Geht etwas vor dem neuen Start schief, läuft die App am alten Ort weiter."""
+    with _running_lock:
+        if pid in _running:
+            return False
+        _running.add(pid)
+    threading.Thread(target=_move, args=(pid, which, target_sid, port, remove_old), daemon=True).start()
+    return True
+
+
+def _move(pid, which, target_sid, port, remove_old):
+    c = Ctx(pid)
+    label = "Test" if which == "test" else "Produktiv"
+    e, src = c.env(which)
+    dst = db.server(target_sid)
+    name = _stack_name(c, which)
+    created, stopped, src_stack = [], False, None
+    try:
+        if not src or not dst:
+            raise ApiError("Server nicht gefunden.")
+        ps, pd = c.portainer(src), c.portainer(dst)
+        es, ed = src["endpoint_id"], dst["endpoint_id"]
+        c.log(f"Umzug {label}: {src['name']} → {dst['name']} gestartet")
+        # --- prüfen
+        if pd.find_stack(name, ed):
+            raise ApiError(f"Auf {dst['name']} gibt es den Stack {name} schon.")
+        owner = pd.used_ports(ed).get(int(port))
+        if owner:
+            raise ApiError(f"Port {port} auf {dst['name']} ist schon von „{owner}“ belegt.")
+        src_stack = c.p.get(f"{which}_stack_id") or (ps.find_stack(name, es) or {}).get("Id")
+        if not src_stack:
+            raise ApiError(f"Stack {name} auf {src['name']} nicht gefunden.")
+        _, vols = ps.stack_leftovers(es, name)
+        if e.get("volume_name"):
+            vols.add(e["volume_name"])
+        infos = {v: ps.volume(es, v) for v in sorted(vols)}
+        infos = {v: i for v, i in infos.items() if i}
+        for v in infos:
+            if pd.volume(ed, v):
+                raise ApiError(f"Volume {v} gibt es auf {dst['name']} schon – bitte dort erst entfernen.")
+        login, token = _registry(c, pd, dst)
+        ps.pull_helper(es)
+        pd.pull_helper(ed)
+        # --- alten Stack anhalten, Daten übertragen
+        ps.stop_stack(src_stack, es)
+        stopped = True
+        c.log(f"Umzug {label}: Stack auf {src['name']} angehalten")
+        tmpdir = os.path.join(db.DATA_DIR, "umzug")
+        os.makedirs(tmpdir, exist_ok=True)
+        for v, info in infos.items():
+            opts = info.get("Options") or {}
+            if opts.get("device") and "bind" in (opts.get("o") or ""):
+                pd.ensure_dir(ed, opts["device"])
+            pd.create_volume(ed, v, info.get("Labels") or {}, info.get("Driver") or "local", opts)
+            created.append(v)
+            a = ps.volume_container(es, f"deploy-automatik-lesen-{v}"[:60], v, readonly=True)
+            b = pd.volume_container(ed, f"deploy-automatik-schreiben-{v}"[:60], v)
+            tmp = os.path.join(tmpdir, f"{pid}-{v}.tar")
+            try:
+                with open(tmp, "wb") as fh:
+                    ps.export_volume(es, a, fh)
+                size = os.path.getsize(tmp)
+                with open(tmp, "rb") as fh:
+                    pd.import_volume(ed, b, fh)
+            finally:
+                ps.remove(es, a)
+                pd.remove(ed, b)
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            c.log(f"Umzug {label}: Volume {v} übertragen ({size / 1048576:.1f} MB)")
+        # --- neuen Stack anlegen
+        new_e = {**e, "server_id": dst["id"], "server_name": dst["name"], "host": dst["host"], "host_port": int(port)}
+        st = pd.create_git_stack(ed, name, c.p["clone_url"], f"refs/heads/deploy-{which}", _stack_env(new_e),
+                                 (login, token) if c.p["private"] else None, interval_of(new_e))
+    except Exception as ex:  # noqa: BLE001
+        c.log(f"✗ Umzug {label} abgebrochen: {ex}")
+        try:
+            for v in created:
+                pd.delete_volume(ed, v)
+            if stopped:
+                ps.start_stack(src_stack, es)
+                c.log(f"Umzug {label}: App läuft wieder auf {src['name']}")
+        except Exception as ex2:  # noqa: BLE001
+            c.log(f"✗ Zurückstellen nicht vollständig: {ex2} – bitte in Portainer nachsehen")
+        with _running_lock:
+            _running.discard(pid)
+        return
+    # --- ab hier läuft die App am neuen Ort; die restlichen Schritte laufen unabhängig voneinander
+    try:
+        c.save(**{which: new_e, f"{which}_stack_id": st.get("Id")})
+        c.log(f"✓ Umzug {label}: läuft jetzt auf {dst['name']} – http://{dst['host']}:{port}")
+        pid_ = c.p.get(f"{which}_proxy_id")
+        if pid_:
+            try:
+                old_npm = c.p.get(f"{which}_proxy_npm") or (db.proxy_for_server(src) or {}).get("id")
+                new_px = db.proxy_for_server(dst)
+                if new_px and old_npm == new_px["id"]:
+                    c.npm(npm_id=new_px["id"]).update_forward(pid_, dst["host"], port)
+                    c.log(f"Umzug {label}: Proxy-Host {e.get('domain')} zeigt jetzt auf {dst['host']}:{port}")
+                elif new_px:
+                    # anderer Proxy Manager: alten Eintrag (samt eigenem Zertifikat) entfernen, dann neu anlegen
+                    old = c.npm(npm_id=old_npm)
+                    host = old.host(pid_)
+                    if host:
+                        old.delete_host(pid_)
+                        cert_id = host.get("certificate_id")
+                        cert = old.certificate(cert_id) if isinstance(cert_id, int) and cert_id > 0 else None
+                        if cert and sorted(cert.get("domain_names", [])) == sorted(host.get("domain_names", [])) \
+                                and not old.cert_in_use(cert_id):
+                            old.delete_certificate(cert_id)
+                        c.log(f"Umzug {label}: Proxy-Host im bisherigen Proxy Manager entfernt")
+                    c.save(**{f"{which}_proxy_id": None, f"{which}_proxy_domain": None, f"{which}_proxy_npm": None})
+                    c.log(f"Umzug {label}: " + _proxy(c, which))
+            except Exception as ex:  # noqa: BLE001
+                db.set_step(pid, f"{which}_proxy", "fehler", f"nach dem Umzug: {ex}")
+                c.log(f"✗ Umzug {label}: Proxy-Host nicht umgestellt: {ex} – auf der Projektseite „Erneut versuchen“")
+        if remove_old:
+            try:
+                ps.delete_stack(src_stack, es)
+                for v in infos:
+                    ps.delete_volume(es, v)
+                other = [w for w in _which(c) if w != which and c.p[w]["server_id"] == src["id"]]
+                if not other:  # läuft das andere Ziel noch dort, braucht es die Images weiter
+                    for i in ps.images_of_repo(es, f"ghcr.io/{c.owner}/{c.slug}".lower()):
+                        try:
+                            ps.delete_image(es, i)
+                        except ApiError:
+                            pass
+                c.log(f"Umzug {label}: auf {src['name']} aufgeräumt (Stack, Volumes{'' if other else ', Images'})")
+            except Exception as ex:  # noqa: BLE001
+                c.log(f"✗ Umzug {label}: Aufräumen auf {src['name']} unvollständig: {ex}")
+        else:
+            c.log(f"Umzug {label}: alter Stack {name} auf {src['name']} ist angehalten und kann gelöscht werden")
+    finally:
+        with _running_lock:
+            _running.discard(pid)
 
 
 def resume():

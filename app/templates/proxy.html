@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ 'Proxy Manager bearbeiten' if px else 'Proxy Manager hinzufügen' }}</h1>
+<form class="panel" method="post" style="max-width:620px">
+  <label>Name</label>
+  <input name="name" value="{{ f.get('name') or (px.name if px else '') }}" placeholder="z. B. Büro oder Zuhause" required>
+  <label>Adresse</label>
+  <input name="url" value="{{ f.get('url') or (px.url if px else '') }}" placeholder="http://192.168.131.20:81" required>
+  <div class="grid2" style="gap:12px">
+    <div><label>Anmelde-E-Mail</label><input name="email" value="{{ f.get('email') or (px.email if px else '') }}"></div>
+    <div><label>Passwort</label><input type="password" name="password" autocomplete="off" placeholder="{{ '•••••••• gespeichert – leer lassen zum Behalten' if px else '' }}"></div>
+  </div>
+  <label>SSL-Zertifikat für neue Proxy-Hosts</label>
+  {% set cur = (px.certificate if px else 'new') %}
+  <select name="certificate">
+    <option value="new" {{ 'selected' if cur == 'new' }}>Neues Let's-Encrypt-Zertifikat je Domain</option>
+    {% for c in certs %}<option value="{{ c.id }}" {{ 'selected' if cur == c.id|string }}>Vorhandenes: {{ c.name }}</option>{% endfor %}
+    <option value="" {{ 'selected' if cur == '' }}>Ohne SSL</option>
+  </select>
+  {% if not px %}<div class="hint">Vorhandene Zertifikate (z. B. Wildcard) stehen nach dem ersten Speichern zur Auswahl.</div>{% endif %}
+  {% if cert_error %}<div class="hint" style="color:var(--err)">{{ cert_error }}</div>{% endif %}
+  <label>E-Mail für Let's Encrypt</label>
+  <input name="le_email" value="{{ f.get('le_email') or (px.le_email if px else '') }}">
+  <div class="hint">Die App legt normale Proxy-Hosts an (Domain, Ziel, SSL) – nichts unter „Erweitert“.</div>
+  <p class="row"><button>Speichern und prüfen</button> <a href="/einstellungen">Abbrechen</a></p>
+</form>
+{% if px %}
+<form method="post" action="/proxy/{{ px.id }}/loeschen" onsubmit="return confirm('Proxy Manager aus der Liste entfernen? Die Proxy-Hosts darin bleiben bestehen.')">
+  <button class="danger">Entfernen</button>
+</form>
+{% endif %}
+{% endblock %}

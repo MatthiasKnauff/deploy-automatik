@@ -250,7 +250,6 @@ def _links(p):
     d = p["data"]
     repo = f"https://github.com/{d['owner']}/{d['slug']}"
     links = {"repo": repo, "actions": f"{repo}/actions"}
-    npm = db.get_setting("npm_url")
     for w in ("test", "prod"):
         e = d.get(w)
         if e:
@@ -261,8 +260,10 @@ def _links(p):
                 name = "deploy-automatik" if d.get("kind") == "self" else f"{d['slug']}-{w}"
                 links[f"{w}_stack"] = (f"{srv['url'].rstrip('/')}/#!/{srv['endpoint_id']}/docker/stacks/{name}"
                                        f"?id={sid}&type=2&regular=true")
-            if npm and d.get(f"{w}_proxy_id"):
-                links[f"{w}_proxy"] = f"{npm.rstrip('/')}/nginx/proxy"
+            px = db.proxy(d.get(f"{w}_proxy_npm")) if d.get(f"{w}_proxy_npm") else db.proxy_for_server(srv)
+            if px and d.get(f"{w}_proxy_id"):
+                links[f"{w}_proxy"] = f"{px['url'].rstrip('/')}/nginx/proxy"
+                links[f"{w}_proxy_name"] = px["name"]
     if d.get("files_commit"):
         try:
             tag = GitHub(db.get_setting("github_token")).latest_version(d["owner"], d["slug"])
@@ -405,6 +406,45 @@ def _env_text(env):
 app.jinja_env.filters["envtext"] = _env_text
 
 
+@app.route("/projekt/<int:pid>/umziehen", methods=["GET", "POST"])
+@login_required
+def project_move(pid):
+    p = db.project(pid)
+    if not p:
+        return redirect("/")
+    d = p["data"]
+    if d.get("kind") == "self":
+        flash("Die Deploy-Automatik kann sich nicht selbst umziehen.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    envs = [w for w in ("test", "prod") if d.get(w) and d.get(f"{w}_stack_id")]
+    if request.method == "POST":
+        f = request.form
+        w = f.get("ziel")
+        try:
+            target, port = int(f.get("server") or 0), int(f.get("port") or 0)
+            assert 1 <= port <= 65535
+        except (ValueError, AssertionError):
+            target, port = 0, 0
+        errors = []
+        if w not in envs:
+            errors.append("Bitte Test oder Produktiv wählen.")
+        elif not db.server(target) or target == d[w]["server_id"]:
+            errors.append("Bitte einen anderen Server wählen.")
+        if not port:
+            errors.append("Port ungültig.")
+        other = "prod" if w == "test" else "test"
+        if not errors and d.get(other) and d[other]["server_id"] == target and int(d[other]["host_port"]) == port:
+            errors.append("Auf diesem Server nutzt das andere Ziel schon diesen Port.")
+        if errors:
+            for e in errors:
+                flash(e, "fehler")
+            return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers(), f=f)
+        if not runner.move(pid, w, target, port, f.get("aufraeumen") == "1"):
+            flash("Für dieses Projekt läuft gerade etwas – bitte kurz warten.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers(), f={})
+
+
 PURGE_PARTS = [
     ("stacks", "Portainer-Stacks und Container (Test und Produktiv)"),
     ("volumes", "Volumes mit den Daten der App"),
@@ -480,32 +520,48 @@ def settings():
                 flash(msg, "ok" if "fehlen" not in msg else "fehler")
             except Exception as e:  # noqa: BLE001
                 flash(f"GitHub: {e}", "fehler")
-        elif section == "npm":
-            db.set_setting("npm_url", f.get("npm_url", "").strip().rstrip("/"))
-            db.set_setting("npm_email", f.get("npm_email", "").strip())
-            if f.get("npm_password"):
-                db.set_setting("npm_password", f["npm_password"])
-            db.set_setting("npm_certificate", f.get("npm_certificate", "new"))
-            db.set_setting("npm_le_email", f.get("npm_le_email", "").strip())
-            if db.get_setting("npm_url"):
-                try:
-                    n = len(ProxyManager(db.get_setting("npm_url"), db.get_setting("npm_email"),
-                                         db.get_setting("npm_password")).certificates())
-                    flash(f"Proxy Manager verbunden ({n} Zertifikate vorhanden).", "ok")
-                except Exception as e:  # noqa: BLE001
-                    flash(str(e), "fehler")
+        return redirect(url_for("settings"))
+    s = {k: db.get_setting(k) for k in ("github_owner",)}
+    s["has_token"] = bool(db.get_setting("github_token"))
+    pxs = {x["id"]: x for x in db.proxies()}
+    return render_template("settings.html", s=s, servers=db.servers(), proxies=list(pxs.values()), pxs=pxs)
+
+
+@app.route("/proxy/<int:xid>", methods=["GET", "POST"])
+@app.route("/proxy/neu", methods=["GET", "POST"], defaults={"xid": 0})
+@login_required
+def proxy_edit(xid):
+    px = db.proxy(xid) if xid else None
+    if request.method == "POST":
+        f = request.form
+        name, url = f.get("name", "").strip(), f.get("url", "").strip().rstrip("/")
+        if not (name and url and f.get("email", "").strip() and (f.get("password") or px)):
+            flash("Bitte Name, Adresse, E-Mail und Passwort eintragen.", "fehler")
+            return render_template("proxy.html", px=px, f=f, certs=[])
+        xid = db.save_proxy(xid, name, url, f.get("email", "").strip(), f.get("password", ""),
+                            f.get("certificate", "new"), f.get("le_email", "").strip())
+        px = db.proxy(xid)
+        try:
+            n = len(ProxyManager(px["url"], px["email"], px["password"]).certificates())
+            flash(f"„{name}“ gespeichert und verbunden ({n} Zertifikate vorhanden).", "ok")
+        except Exception as e:  # noqa: BLE001
+            flash(f"„{name}“ gespeichert, aber: {e}", "fehler")
         return redirect(url_for("settings"))
     certs, cert_error = [], ""
-    if db.get_setting("npm_url"):
+    if px:
         try:
-            certs = ProxyManager(db.get_setting("npm_url"), db.get_setting("npm_email"),
-                                 db.get_setting("npm_password")).certificates()
+            certs = ProxyManager(px["url"], px["email"], px["password"]).certificates()
         except Exception as e:  # noqa: BLE001
             cert_error = str(e)
-    s = {k: db.get_setting(k) for k in ("github_owner", "npm_url", "npm_email", "npm_certificate", "npm_le_email")}
-    s["has_token"] = bool(db.get_setting("github_token"))
-    s["has_npm_password"] = bool(db.get_setting("npm_password"))
-    return render_template("settings.html", s=s, servers=db.servers(), certs=certs, cert_error=cert_error)
+    return render_template("proxy.html", px=px, f={}, certs=certs, cert_error=cert_error)
+
+
+@app.post("/proxy/<int:xid>/loeschen")
+@login_required
+def proxy_delete(xid):
+    db.delete_proxy(xid)
+    flash("Proxy Manager entfernt – betroffene Server nutzen jetzt den ersten eingetragenen.", "ok")
+    return redirect(url_for("settings"))
 
 
 @app.route("/server/<int:sid>", methods=["GET", "POST"])
@@ -523,11 +579,12 @@ def server_edit(sid):
         key = f.get("api_key", "").strip()
         if not (name and url and host and endpoint and (key or srv)):
             flash("Bitte alle Felder ausfüllen und eine Umgebung wählen.", "fehler")
-            return render_template("server.html", srv=srv, f=f)
-        sid = db.save_server(sid, name, url, key, endpoint, host, f.get("verify_tls") == "1")
+            return render_template("server.html", srv=srv, f=f, proxies=db.proxies())
+        sid = db.save_server(sid, name, url, key, endpoint, host, f.get("verify_tls") == "1",
+                             int(f.get("npm_id") or 0) or None)
         flash(f"Server „{name}“ gespeichert.", "ok")
         return redirect(url_for("settings"))
-    return render_template("server.html", srv=srv, f={})
+    return render_template("server.html", srv=srv, f={}, proxies=db.proxies())
 
 
 @app.post("/server/<int:sid>/loeschen")

@@ -25,6 +25,15 @@ CREATE TABLE IF NOT EXISTS servers (
     host TEXT NOT NULL,
     verify_tls INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS proxies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
+    password TEXT NOT NULL DEFAULT '',
+    certificate TEXT NOT NULL DEFAULT 'new',
+    le_email TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -67,6 +76,17 @@ def init():
     os.makedirs(DATA_DIR, exist_ok=True)
     with connect() as c:
         c.executescript(SCHEMA)
+        # ab 1.7: jeder Docker-Server hat seinen Proxy Manager
+        if "npm_id" not in [r["name"] for r in c.execute("PRAGMA table_info(servers)")]:
+            c.execute("ALTER TABLE servers ADD COLUMN npm_id INTEGER")
+        # bisherigen einzelnen Proxy Manager (Einstellungen) als ersten Eintrag übernehmen
+        if not c.execute("SELECT 1 FROM proxies LIMIT 1").fetchone():
+            old = {r["key"]: r["value"] for r in c.execute(
+                "SELECT key, value FROM settings WHERE key IN ('npm_url','npm_email','npm_password','npm_certificate','npm_le_email')")}
+            if old.get("npm_url"):
+                c.execute("INSERT INTO proxies(name,url,email,password,certificate,le_email) VALUES(?,?,?,?,?,?)",
+                          ("Proxy Manager", old["npm_url"], old.get("npm_email", ""), old.get("npm_password", ""),
+                           old.get("npm_certificate") or "new", old.get("npm_le_email", "")))
 
 
 # ---------------------------------------------------------------- Schlüssel
@@ -138,19 +158,67 @@ def _server(r):
     return d
 
 
-def save_server(sid, name, url, api_key, endpoint_id, host, verify_tls):
+def save_server(sid, name, url, api_key, endpoint_id, host, verify_tls, npm_id=None):
     with connect() as c:
         if sid:
             if api_key:
-                c.execute("UPDATE servers SET name=?,url=?,api_key=?,endpoint_id=?,host=?,verify_tls=? WHERE id=?",
-                          (name, url, encrypt(api_key), endpoint_id, host, int(verify_tls), sid))
+                c.execute("UPDATE servers SET name=?,url=?,api_key=?,endpoint_id=?,host=?,verify_tls=?,npm_id=? WHERE id=?",
+                          (name, url, encrypt(api_key), endpoint_id, host, int(verify_tls), npm_id, sid))
             else:
-                c.execute("UPDATE servers SET name=?,url=?,endpoint_id=?,host=?,verify_tls=? WHERE id=?",
-                          (name, url, endpoint_id, host, int(verify_tls), sid))
+                c.execute("UPDATE servers SET name=?,url=?,endpoint_id=?,host=?,verify_tls=?,npm_id=? WHERE id=?",
+                          (name, url, endpoint_id, host, int(verify_tls), npm_id, sid))
             return sid
-        cur = c.execute("INSERT INTO servers(name,url,api_key,endpoint_id,host,verify_tls) VALUES(?,?,?,?,?,?)",
-                        (name, url, encrypt(api_key), endpoint_id, host, int(verify_tls)))
+        cur = c.execute("INSERT INTO servers(name,url,api_key,endpoint_id,host,verify_tls,npm_id) VALUES(?,?,?,?,?,?,?)",
+                        (name, url, encrypt(api_key), endpoint_id, host, int(verify_tls), npm_id))
         return cur.lastrowid
+
+
+# ---------------------------------------------------------- Proxy Manager
+def proxies():
+    with connect() as c:
+        return [_proxy(r) for r in c.execute("SELECT * FROM proxies ORDER BY id")]
+
+
+def proxy(pid):
+    with connect() as c:
+        r = c.execute("SELECT * FROM proxies WHERE id=?", (pid,)).fetchone()
+    return _proxy(r) if r else None
+
+
+def _proxy(r):
+    d = dict(r)
+    d["password"] = decrypt(d["password"])
+    return d
+
+
+def proxy_for_server(srv):
+    """Proxy Manager eines Docker-Servers – ohne Zuordnung der erste eingetragene."""
+    if srv and srv.get("npm_id"):
+        px = proxy(srv["npm_id"])
+        if px:
+            return px
+    lst = proxies()
+    return lst[0] if lst else None
+
+
+def save_proxy(pid, name, url, email, password, certificate, le_email):
+    with connect() as c:
+        if pid:
+            if password:
+                c.execute("UPDATE proxies SET name=?,url=?,email=?,password=?,certificate=?,le_email=? WHERE id=?",
+                          (name, url, email, encrypt(password), certificate, le_email, pid))
+            else:
+                c.execute("UPDATE proxies SET name=?,url=?,email=?,certificate=?,le_email=? WHERE id=?",
+                          (name, url, email, certificate, le_email, pid))
+            return pid
+        return c.execute("INSERT INTO proxies(name,url,email,password,certificate,le_email) VALUES(?,?,?,?,?,?)",
+                         (name, url, email, encrypt(password), certificate, le_email)).lastrowid
+
+
+def delete_proxy(pid):
+    with connect() as c:
+        c.execute("DELETE FROM proxies WHERE id=?", (pid,))
+        c.execute("UPDATE servers SET npm_id=NULL WHERE npm_id=?", (pid,))
 
 
 def delete_server(sid):

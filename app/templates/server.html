@@ -20,6 +20,12 @@
   <div class="hint">Die Adresse des Rechners, auf dem die Container dieses Servers laufen – <strong>nicht</strong> die Adresse des Proxy Managers.
     Der Proxy Manager leitet die Domains der Apps an diese Adresse weiter. Meist dieselbe IP wie in der Portainer-Adresse oben.</div>
   <div class="hint" id="host-warn" style="color:var(--err);display:none"></div>
+  <label>Proxy Manager für die Domains dieses Servers</label>
+  {% set cur = (f.get('npm_id') or (srv.npm_id if srv and srv.npm_id else ''))|string %}
+  <select name="npm_id">
+    <option value="">{{ (proxies[0].name ~ ' (Standard: der erste)') if proxies else '– keiner eingetragen –' }}</option>
+    {% for x in proxies %}<option value="{{ x.id }}" {{ 'selected' if cur == x.id|string }}>{{ x.name }} – {{ x.url }}</option>{% endfor %}
+  </select>
   <p class="row"><button>Speichern</button> <a href="/einstellungen">Abbrechen</a></p>
 </form>
 {% if srv %}

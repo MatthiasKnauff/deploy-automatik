@@ -95,6 +95,19 @@ Klappt der Stack nicht, startet die alte Instanz automatisch wieder. Danach komm
 Je Server stellst du ein, ob und wie oft Portainer im Repository nach einer neuen Version schaut (Standard: jede Minute).
 Ohne Haken holst du neue Versionen in Portainer selbst („Pull and redeploy“). Nachträglich: Projekt → „Einstellungen bearbeiten“.
 
+## Mehrere Proxy Manager
+
+Einstellungen → Nginx Proxy Manager → „Hinzufügen“ (z. B. Büro und Zuhause). Beim Docker-Server wählst du,
+welcher Proxy Manager die Domains seiner Apps bekommt; ohne Auswahl gilt der erste. Ein bisher eingetragener
+Proxy Manager wird beim Update automatisch übernommen.
+
+## App auf einen anderen Server umziehen
+
+Projekt → „Umziehen …“: Test oder Produktiv wählen, neuen Server und Port. Die App wird kurz angehalten, alle Volumes
+werden mit Inhalt übertragen, der Stack startet am neuen Ort mit denselben Einstellungen und die Domain zeigt auf den
+neuen Server (bei anderem Proxy Manager wird der Eintrag dort neu angelegt). Wahlweise wird der alte Server aufgeräumt.
+Geht vor dem Start am neuen Ort etwas schief, läuft die App am alten Ort weiter.
+
 ## So läuft es danach
 
 - **Push auf `main`** → Pipeline baut das Image, schreibt den Zweig `deploy-test` → Portainer

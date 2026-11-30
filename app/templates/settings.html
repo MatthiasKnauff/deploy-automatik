@@ -6,9 +6,9 @@
   <div class="row"><h2 style="margin:0">Docker-Server (Portainer)</h2><span class="spacer"></span><a class="btn secondary" href="/server/neu">Server hinzufügen</a></div>
   {% if servers %}
   <table style="margin-top:8px">
-    <tr><th>Name</th><th>Portainer</th><th>Umgebung</th><th>IP-Adresse des Servers <span class="muted small">(Ziel für den Proxy)</span></th><th></th></tr>
+    <tr><th>Name</th><th>Portainer</th><th>Umgebung</th><th>Proxy Manager</th><th>IP-Adresse des Servers <span class="muted small">(Ziel für den Proxy)</span></th><th></th></tr>
     {% for s in servers %}
-    <tr><td><strong>{{ s.name }}</strong></td><td class="small"><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }}</a></td><td>{{ s.endpoint_id }}</td><td>{{ s.host }}{% set u = s.url.split('//')[-1].split('/')[0].split(':')[0] %}{% if u and u != s.host %}<div class="small" style="color:var(--err)">⚠ Portainer läuft auf {{ u }} – prüfen</div>{% endif %}</td>
+    <tr><td><strong>{{ s.name }}</strong></td><td class="small"><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }}</a></td><td>{{ s.endpoint_id }}</td><td class="small">{{ (pxs[s.npm_id].name if s.npm_id in pxs else (proxies[0].name ~ " (Standard)" if proxies else "–")) }}</td><td>{{ s.host }}{% set u = s.url.split('//')[-1].split('/')[0].split(':')[0] %}{% if u and u != s.host %}<div class="small" style="color:var(--err)">⚠ Portainer läuft auf {{ u }} – prüfen</div>{% endif %}</td>
       <td style="text-align:right"><a href="/server/{{ s.id }}">Bearbeiten</a></td></tr>
     {% endfor %}
   </table>
@@ -37,26 +37,20 @@
   <p><button>Speichern und prüfen</button></p>
 </form>
 
-<form class="panel" method="post">
-  <input type="hidden" name="section" value="npm">
-  <h2>Nginx Proxy Manager</h2>
-  <label>Adresse</label>
-  <input name="npm_url" value="{{ s.npm_url }}" placeholder="http://192.168.1.20:81">
-  <div class="grid2" style="gap:12px">
-    <div><label>Anmelde-E-Mail</label><input name="npm_email" value="{{ s.npm_email }}"></div>
-    <div><label>Passwort</label><input type="password" name="npm_password" placeholder="{{ '•••••••• gespeichert' if s.has_npm_password else '' }}" autocomplete="off"></div>
-  </div>
-  <label>SSL-Zertifikat für neue Proxy-Hosts</label>
-  <select name="npm_certificate">
-    <option value="new" {{ 'selected' if (s.npm_certificate or 'new') == 'new' }}>Neues Let's-Encrypt-Zertifikat je Domain</option>
-    {% for c in certs %}<option value="{{ c.id }}" {{ 'selected' if s.npm_certificate == c.id|string }}>Vorhandenes: {{ c.name }}</option>{% endfor %}
-    <option value="" {{ 'selected' if s.npm_certificate == '' }}>Ohne SSL</option>
-  </select>
-  {% if cert_error %}<div class="hint" style="color:var(--err)">{{ cert_error }}</div>{% endif %}
-  <label>E-Mail für Let's Encrypt</label>
-  <input name="npm_le_email" value="{{ s.npm_le_email }}">
-  <div class="hint">Die App legt normale Proxy-Hosts an (Domain, Ziel, SSL) – nichts unter „Erweitert“. Du kannst sie danach ganz normal im Proxy Manager bearbeiten.</div>
-  <p><button>Speichern und prüfen</button></p>
-</form>
+<div class="panel">
+  <div class="row"><h2 style="margin:0">Nginx Proxy Manager</h2><span class="spacer"></span><a class="btn secondary" href="/proxy/neu">Hinzufügen</a></div>
+  {% if proxies %}
+  <table style="margin-top:8px">
+    <tr><th>Name</th><th>Adresse</th><th></th></tr>
+    {% for x in proxies %}
+    <tr><td><strong>{{ x.name }}</strong></td><td class="small"><a href="{{ x.url }}" target="_blank" rel="noopener">{{ x.url }}</a></td>
+      <td style="text-align:right"><a href="/proxy/{{ x.id }}">Bearbeiten</a></td></tr>
+    {% endfor %}
+  </table>
+  <div class="hint">Welcher Proxy Manager die Domains eines Servers bekommt, stellst du beim Docker-Server ein.</div>
+  {% else %}
+  <p class="muted">Noch keiner eingetragen – ohne Proxy Manager laufen die Apps nur über IP und Port.</p>
+  {% endif %}
+</div>
 </div>
 {% endblock %}

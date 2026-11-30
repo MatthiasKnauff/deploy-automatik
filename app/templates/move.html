@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ p.name }} umziehen</h1>
+{% if not envs %}
+<div class="panel">Für dieses Projekt läuft noch kein Stack, den man umziehen könnte.</div>
+{% else %}
+<form method="post" class="panel" style="max-width:640px">
+  <label>Was</label>
+  <div class="row">
+    {% for w in envs %}
+    <label class="check"><input type="radio" name="ziel" value="{{ w }}" {{ 'checked' if (f.get('ziel') or envs[-1]) == w }}
+      data-server="{{ d[w].server_id }}" data-port="{{ d[w].host_port }}">
+      {{ 'Testserver' if w == 'test' else 'Produktivserver' }} <span class="muted small">(jetzt {{ d[w].server_name }} :{{ d[w].host_port }})</span></label>
+    {% endfor %}
+  </div>
+  <label>Neuer Docker-Server</label>
+  <select name="server" id="server">
+    {% for s in servers %}<option value="{{ s.id }}" {{ 'selected' if f.get('server') == s.id|string }}>{{ s.name }} ({{ s.host }})</option>{% endfor %}
+  </select>
+  <label>Port auf dem neuen Server</label>
+  <input name="port" id="port" value="{{ f.get('port', '') }}" inputmode="numeric">
+  <label class="check" style="margin-top:14px"><input type="checkbox" name="aufraeumen" value="1" {{ 'checked' if f.get('aufraeumen', '1') == '1' }}>
+    Danach auf dem bisherigen Server aufräumen (Stack, Volumes, Images)</label>
+  <p class="row"><button>Umziehen</button> <a href="/projekt/{{ p.id }}">Abbrechen</a></p>
+</form>
+<div class="panel small muted">
+  <strong>Was passiert</strong>
+  <ul style="margin:6px 0 0">
+    <li>Prüfung am neuen Ort: Stack-Name, Port und Volumes müssen frei sein.</li>
+    <li>Die App wird am alten Ort angehalten, damit die Daten (auch eine Datenbank) in sich stimmig übertragen werden – sie ist für die Dauer der Übertragung nicht erreichbar.</li>
+    <li>Alle Volumes des Stacks werden mit Inhalt, Besitzern und Rechten auf den neuen Server kopiert.</li>
+    <li>Der Stack startet am neuen Ort mit denselben Einstellungen (Umgebungsvariablen, automatisches Abfragen).</li>
+    <li>Die Domain zeigt danach auf den neuen Server – gehört er zu einem anderen Proxy Manager, wird der Proxy-Host dort neu angelegt und im alten entfernt.</li>
+    <li>Klappt etwas vor dem Start am neuen Ort nicht, läuft die App einfach am alten Ort weiter.</li>
+  </ul>
+</div>
+<script>
+const radios = document.querySelectorAll('[name=ziel]'), server = document.getElementById('server'), port = document.getElementById('port');
+function wahl(first) {
+  const r = [...radios].find(x => x.checked); if (!r) return;
+  [...server.options].forEach(o => o.disabled = o.value === r.dataset.server);
+  if (server.selectedOptions[0]?.disabled) { const o = [...server.options].find(o => !o.disabled); if (o) server.value = o.value; }
+  if (!first || !port.value) port.value = r.dataset.port;
+}
+radios.forEach(r => r.addEventListener('change', () => wahl(false))); wahl(true);
+</script>
+{% endif %}
+{% endblock %}

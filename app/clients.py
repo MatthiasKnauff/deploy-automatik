@@ -295,6 +295,47 @@ class Portainer:
                     out.add(im["Id"])
         return out
 
+    def stop_stack(self, stack_id, endpoint_id):
+        self._req("POST", f"/api/stacks/{stack_id}/stop", params={"endpointId": endpoint_id}, ok=(200, 204, 400, 409),
+                  timeout=300)
+
+    def start_stack(self, stack_id, endpoint_id):
+        self._req("POST", f"/api/stacks/{stack_id}/start", params={"endpointId": endpoint_id}, ok=(200, 204, 400, 409),
+                  timeout=300)
+
+    def create_volume(self, endpoint_id, name, labels=None, driver="local", opts=None):
+        self._req("POST", f"/api/endpoints/{endpoint_id}/docker/volumes/create",
+                  json={"Name": name, "Driver": driver or "local", "DriverOpts": opts or {}, "Labels": labels or {}})
+
+    def ensure_dir(self, endpoint_id, path):
+        root = "/" + path.strip("/").split("/")[0]
+        self.run_helper(endpoint_id, "deploy-automatik-ordner", 'mkdir -p "$ZIEL"', [f"{root}:{root}"], env={"ZIEL": path})
+
+    def pull_helper(self, endpoint_id):
+        self._req("POST", f"/api/endpoints/{endpoint_id}/docker/images/create",
+                  params={"fromImage": HELPER_IMAGE[0], "tag": HELPER_IMAGE[1]}, timeout=600)
+
+    def volume_container(self, endpoint_id, name, volume, readonly=False):
+        """Ruhender Hilfscontainer, der nur ein Volume unter /v einhängt – zum Lesen/Schreiben per Archiv."""
+        base = f"/api/endpoints/{endpoint_id}/docker"
+        self._req("DELETE", f"{base}/containers/{name}", params={"force": "true"}, ok=(204, 404))
+        body = {"Image": ":".join(HELPER_IMAGE), "Entrypoint": ["true"], "Labels": {"deploy-automatik": "hilfscontainer"},
+                "HostConfig": {"Binds": [f"{volume}:/v" + (":ro" if readonly else "")]}}
+        return self._req("POST", f"{base}/containers/create", params={"name": name}, json=body).json()["Id"]
+
+    def export_volume(self, endpoint_id, cid, fileobj):
+        r = self.s.get(f"{self.url}/api/endpoints/{endpoint_id}/docker/containers/{cid}/archive", params={"path": "/v"},
+                       stream=True, timeout=3600)
+        if r.status_code != 200:
+            raise ApiError(f"Portainer: Volume lesen fehlgeschlagen: {r.status_code} {_message(r)}")
+        for chunk in r.iter_content(1 << 20):
+            fileobj.write(chunk)
+
+    def import_volume(self, endpoint_id, cid, fileobj):
+        self._req("PUT", f"/api/endpoints/{endpoint_id}/docker/containers/{cid}/archive",
+                  params={"path": "/", "copyUIDGID": "true"}, data=fileobj,
+                  headers={"Content-Type": "application/x-tar"}, timeout=3600)
+
     def delete_stack(self, stack_id, endpoint_id):
         self._req("DELETE", f"/api/stacks/{stack_id}", params={"endpointId": endpoint_id}, ok=(200, 204, 404), timeout=300)
 
