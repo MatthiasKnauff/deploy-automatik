@@ -490,8 +490,9 @@ def _verify_switch(pid):
     db.set_step(pid, "self_switch", "fehler", "Umstieg nicht bestätigt – bitte in Portainer nachsehen.")
 
 
-def apply_settings(pid, changes, keys_changed):
-    """Geänderte Einstellungen übernehmen: Compose-Vorlage (neue Variablen), Stack-Umgebung, Proxy-Ziel, Domains."""
+def apply_settings(pid, changes, keys_changed, private=None):
+    """Geänderte Einstellungen übernehmen: Sichtbarkeit, Compose-Vorlage (neue Variablen), Stack-Umgebung,
+    Proxy-Ziel, Domains."""
     with _running_lock:
         if pid in _running:
             return False
@@ -500,6 +501,8 @@ def apply_settings(pid, changes, keys_changed):
     def go():
         c = Ctx(pid)
         try:
+            if private is not None:
+                _set_visibility(c, private)
             if keys_changed and c.p.get("eigene_compose"):
                 c.log("Eigene Compose-Vorlage aus der ZIP – sie bleibt unverändert. Neue Variablen gehen an den Stack; "
                       "in deploy/compose.template.yml müssen sie als ${NAME} vorkommen.")
@@ -838,6 +841,27 @@ def _move(pid, which, target_sid, port, remove_old):
     finally:
         with _running_lock:
             _running.discard(pid)
+
+
+def _set_visibility(c, private):
+    """Repository öffentlich/privat stellen. Portainer holt den Stack aus Git – bei einem privaten Repository
+    braucht es dafür die Zugangsdaten, also werden sie bei allen Git-Stacks mit umgestellt."""
+    c.gh.set_private(c.owner, c.slug, private)
+    c.save(private=private)
+    c.log(f"✓ Repository {c.owner}/{c.slug} ist jetzt {'privat' if private else 'öffentlich'}")
+    for which in _which(c):
+        e, srv = c.env(which)
+        stack_id = c.p.get(f"{which}_stack_id")
+        if not stack_id or not srv or e.get("stack_type") == "file":
+            continue
+        label = "Test" if which == "test" else "Produktiv"
+        pt = c.portainer(srv)
+        login, token = c.gh.user()[0], db.get_setting("github_token")
+        if private:
+            _registry(c, pt, srv)  # falls die Images mit privat werden, kann Portainer sie trotzdem holen
+        pt.update_git_stack(stack_id, srv["endpoint_id"], _ref(c, which), _stack_env(e),
+                            (login, token) if private else None, interval_of(e))
+        c.log(f"{label}: Portainer-Stack holt das Repository jetzt {'mit' if private else 'ohne'} Zugangsdaten")
 
 
 def resume():

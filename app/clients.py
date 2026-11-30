@@ -119,6 +119,9 @@ class GitHub:
         return self._req("POST", f"/repos/{owner}/{name}/releases",
                          json={"tag_name": tag, "target_commitish": "main", "name": tag, "body": text}).json()
 
+    def set_private(self, owner, name, private):
+        self._req("PATCH", f"/repos/{owner}/{name}", json={"private": bool(private)})
+
     def delete_repo(self, owner, name):
         self._req("DELETE", f"/repos/{owner}/{name}", ok=(204, 404))
 

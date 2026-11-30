@@ -351,9 +351,13 @@ def project_edit(pid):
             for e in errors:
                 flash(e, "fehler")
             return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f)
-        if not changes:
+        private = (f.get("visibility") == "private") if f.get("visibility") else bool(d.get("private"))
+        vis_changed = private != bool(d.get("private"))
+        if not changes and not vis_changed:
             flash("Nichts geändert.", "ok")
             return redirect(url_for("project", pid=pid))
+        if vis_changed:
+            db.add_log(pid, f"Repository wird {'privat' if private else 'öffentlich'} gestellt")
         keys_after = set().union(*[set(new[w].get("env") or {}) for w in envs])
         db.update_project_data(pid, **new)
         for w, ch in changes.items():
@@ -361,7 +365,7 @@ def project_edit(pid):
             was = [n for n, k in (("Domain", "domain"), ("Port", "port"), ("Umgebungsvariablen", "env"),
                                   ("automatisches Abfragen", "poll")) if ch[k]]
             db.add_log(pid, f"{label}: geändert – {', '.join(was)}")
-        runner.apply_settings(pid, changes, keys_after != keys_before)
+        runner.apply_settings(pid, changes, keys_after != keys_before, private if vis_changed else None)
         return redirect(url_for("project", pid=pid))
     return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f={})
 
