@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Zugang setzen – {{ p.name }}{% endblock %}
+{% block content %}
+<h1>{{ p.name }} – Zugang setzen</h1>
+<p class="muted">Kennwort vergessen? Hier setzt du für ein Konto der App ein neues Kennwort. Das Konto wird dabei Administrator:in
+  und eine Sperre wird aufgehoben. Gibt es den Anmeldenamen noch nicht, legt die App das Konto an.</p>
+{% if not envs %}
+<div class="panel">Für dieses Projekt gibt es noch keinen laufenden Stack.</div>
+{% else %}
+<form method="post" class="panel" autocomplete="off">
+  <label>Wo</label>
+  <div class="row">
+    {% for w in envs %}<label class="check"><input type="checkbox" name="{{ w }}" value="1" {{ 'checked' if w in wo }}> {{ 'Testserver' if w == 'test' else 'Produktivserver' }}</label>{% endfor %}
+  </div>
+  <label>Anmeldename</label>
+  <input name="anmeldename" value="{{ name }}" placeholder="z. B. mk – leer: die einzige Administrator:in" autocomplete="off">
+  <label>Neues Kennwort (mindestens 10 Zeichen)</label>
+  <input name="kennwort" type="password" autocomplete="new-password">
+  <label>Kennwort wiederholen</label>
+  <input name="kennwort2" type="password" autocomplete="new-password">
+  <p class="row"><button>Kennwort setzen</button> <a href="/projekt/{{ p.id }}">Abbrechen</a></p>
+</form>
+<div class="panel small muted">
+  <strong>Was passiert</strong>
+  <ul style="margin:6px 0 0">
+    <li>Der Portainer-Stack startet einmal mit dem Notfallzugang (NOTFALL_ANMELDENAME / NOTFALL_KENNWORT) und danach gleich wieder ohne – die App ist dabei etwa eine Minute nicht erreichbar.</li>
+    <li>Das Kennwort wird nirgends gespeichert und nicht protokolliert.</li>
+    <li>Geht für Apps mit dem Kern des neuen Bauportals (Bauportal, Vereinssoftware, Casalo), deren Compose-Vorlage die beiden Werte an die App weiterreicht. Neue Projekte der Deploy-Automatik haben das von selbst.</li>
+  </ul>
+</div>
+{% endif %}
+{% endblock %}

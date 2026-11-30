@@ -92,6 +92,13 @@ class GitHub:
         self._req("PATCH", f"/repos/{owner}/{name}/git/refs/heads/{branch}", json={"sha": commit})
         return commit
 
+    def file_text(self, owner, name, path, ref="main"):
+        """Inhalt einer Textdatei im Repository (None, wenn es sie nicht gibt)."""
+        r = self._req("GET", f"/repos/{owner}/{name}/contents/{path}", ok=(200, 404), params={"ref": ref})
+        if r.status_code != 200:
+            return None
+        return base64.b64decode(r.json().get("content", "")).decode("utf-8", "replace")
+
     def file_exists(self, owner, name, path, ref="main"):
         r = self._req("GET", f"/repos/{owner}/{name}/contents/{path}", ok=(200, 404), params={"ref": ref})
         return r.status_code == 200

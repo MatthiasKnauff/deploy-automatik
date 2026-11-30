@@ -35,6 +35,24 @@ Die App arbeitet die Schritte ab und zeigt jeden einzeln an:
 5. wartet auf deine Freigabe (Release in GitHub, Knopf „vX.Y.Z freigeben“ auf der Projektseite)
 6. Produktivserver: Portainer-Stack + Proxy-Host
 
+## Kennwort vergessen: Zugang setzen
+
+Im Projekt **Zugang setzen …**: Test und/oder Produktiv wählen, Anmeldename und neues Kennwort eintragen. Die App startet einmal
+mit dem Notfallzugang (`NOTFALL_ANMELDENAME`, `NOTFALL_KENNWORT`) – das Konto bekommt das Kennwort, wird Administrator:in und
+eine Sperre fällt weg; gibt es den Namen nicht, wird das Konto angelegt. Gleich danach startet der Stack wieder ohne die beiden
+Werte. Das Kennwort wird nirgends gespeichert und nicht protokolliert.
+
+Geht für Apps mit dem Kern des neuen Bauportals (Bauportal, Vereinssoftware, Casalo). Die Compose-Vorlage muss die beiden Werte
+beim Dienst `app` weiterreichen – neue Projekte haben das von selbst, bei eigenen Vorlagen:
+
+```
+      NOTFALL_ANMELDENAME: ${NOTFALL_ANMELDENAME:-}
+      NOTFALL_KENNWORT: ${NOTFALL_KENNWORT:-}
+```
+
+Eigene Compose-Vorlagen (mehr als der Dienst `app`, z. B. mit Datenbank) ersetzt die Deploy-Automatik nicht mehr, wenn du
+Umgebungsvariablen änderst – sie ergänzt nur fehlende Variablen beim Dienst `app`.
+
 ## Daten (Named Volumes)
 
 Jede App bekommt ein Named Volume mit festem Namen, für Test und Produktiv getrennt (`<name>-test`, `<name>-prod`).

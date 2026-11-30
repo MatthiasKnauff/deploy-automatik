@@ -7,7 +7,7 @@ import traceback
 
 from . import db
 from .clients import ApiError, GitHub, Portainer, ProxyManager, interval_of
-from .generator import compose_template, generate, generate_self
+from .generator import compose_template, eigene_vorlage, generate, generate_self, vorlage_ergaenzen
 
 SELF_NAME = "deploy-automatik"
 SOURCE_DIR = os.environ.get("SOURCE_DIR", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -472,10 +472,21 @@ def apply_settings(pid, changes, keys_changed):
                 c.log("Eigene Compose-Vorlage aus der ZIP – sie bleibt unverändert. Neue Variablen gehen an den Stack; "
                       "in deploy/compose.template.yml müssen sie als ${NAME} vorkommen.")
             elif keys_changed and c.p.get("files_commit") and c.p.get("kind") != "self":
-                sha = c.gh.commit_files(c.owner, c.slug, {"deploy/compose.template.yml": compose_template(c.p)},
-                                        "Umgebungsvariablen geändert (Compose-Vorlage)")
-                c.log(f"Compose-Vorlage mit neuen Variablen ins Repository geschrieben ({sha[:7]}) – "
-                      "Testserver bekommt sie mit diesem Build, Produktiv mit der nächsten Freigabe")
+                alt = c.gh.file_text(c.owner, c.slug, "deploy/compose.template.yml")
+                if eigene_vorlage(alt):
+                    # eigene Vorlage (mehrere Dienste, z. B. Datenbank): nur fehlende Variablen beim Dienst „app“ ergänzen – nie ersetzen
+                    keys = set().union(*[set((c.p[w].get("env") or {})) for w in _which(c)])
+                    neu = vorlage_ergaenzen(alt, keys)
+                    if neu != alt:
+                        sha = c.gh.commit_files(c.owner, c.slug, {"deploy/compose.template.yml": neu}, "Umgebungsvariablen ergänzt (eigene Compose-Vorlage)")
+                        c.log(f"Eigene Compose-Vorlage: neue Variablen beim Dienst „app“ ergänzt ({sha[:7]}) – der Rest bleibt unverändert")
+                    else:
+                        c.log("Eigene Compose-Vorlage bleibt unverändert – die Variablen stehen schon darin")
+                else:
+                    sha = c.gh.commit_files(c.owner, c.slug, {"deploy/compose.template.yml": compose_template(c.p)},
+                                            "Umgebungsvariablen geändert (Compose-Vorlage)")
+                    c.log(f"Compose-Vorlage mit neuen Variablen ins Repository geschrieben ({sha[:7]}) – "
+                          "Testserver bekommt sie mit diesem Build, Produktiv mit der nächsten Freigabe")
             for which, ch in changes.items():
                 label = "Test" if which == "test" else "Produktiv"
                 e, srv = c.env(which)
@@ -507,6 +518,66 @@ def apply_settings(pid, changes, keys_changed):
                 _running.discard(pid)
             return
         _run(pid)  # offene Proxy-Schritte (neue Domains) abarbeiten; gibt das Projekt am Ende frei
+
+    threading.Thread(target=go, daemon=True).start()
+    return True
+
+
+NOTFALL_WARTEN = 240   # Sekunden, bis die App mit dem Notfallzugang gestartet sein muss
+
+
+def set_access(pid, which_list, anmeldename, kennwort):
+    """Zugang setzen (vergessenes Kennwort): die App startet einmal mit NOTFALL_ANMELDENAME/NOTFALL_KENNWORT – sie setzt das
+    Kennwort, macht das Konto zur Administrator:in und hebt eine Sperre auf (gibt es den Namen nicht, legt sie das Konto an).
+    Danach startet der Stack wieder ohne die beiden Werte. Das Kennwort wird nirgends gespeichert und nicht protokolliert."""
+    with _running_lock:
+        if pid in _running:
+            return False
+        _running.add(pid)
+
+    def go():
+        c = Ctx(pid)
+        try:
+            for which in which_list:
+                label = "Test" if which == "test" else "Produktiv"
+                e, srv = c.env(which)
+                stack_id = c.p.get(f"{which}_stack_id")
+                if not stack_id:
+                    c.log(f"{label}: noch kein Stack – übersprungen")
+                    continue
+                compose = c.gh.file_text(c.owner, c.slug, "docker-compose.yml", f"deploy-{which}") or ""
+                if "NOTFALL_KENNWORT" not in compose:
+                    c.log(f"✗ {label}: Die App bekommt den Notfallzugang nicht – in deploy/compose.template.yml fehlt beim Dienst „app“ "
+                          "NOTFALL_ANMELDENAME: ${NOTFALL_ANMELDENAME:-} und NOTFALL_KENNWORT: ${NOTFALL_KENNWORT:-} "
+                          "(nach dem nächsten Build bzw. der nächsten Freigabe geht es dann)")
+                    continue
+                pt = c.portainer(srv)
+                auth = (c.gh.user()[0], db.get_setting("github_token")) if c.p["private"] else None
+                ref, normal = f"refs/heads/deploy-{which}", _stack_env(e)
+                name = f"{c.slug}-{which}"
+                try:
+                    pt.redeploy_git_stack(stack_id, srv["endpoint_id"], ref, {**normal, "NOTFALL_ANMELDENAME": anmeldename, "NOTFALL_KENNWORT": kennwort}, auth)
+                    c.log(f"{label}: App startet mit dem Notfallzugang für „{anmeldename or 'die Administrator:in'}“ …")
+                    meldung, bis = "", time.time() + NOTFALL_WARTEN
+                    while time.time() < bis and not meldung:
+                        time.sleep(5)
+                        zeilen = [z for z in pt.logs(srv["endpoint_id"], name).splitlines() if "Notfallzugang" in z]
+                        meldung = zeilen[-1].strip() if zeilen else ""
+                finally:
+                    # immer wieder ohne die beiden Werte starten – auch wenn etwas schiefging
+                    pt.redeploy_git_stack(stack_id, srv["endpoint_id"], ref, normal, auth)
+                if "gesetzt" in meldung:
+                    c.log(f"✓ {label}: Kennwort für „{anmeldename or 'die Administrator:in'}“ gesetzt – die App läuft wieder ohne Notfallzugang")
+                elif meldung:
+                    c.log(f"✗ {label}: {meldung.split('Notfallzugang:', 1)[-1].strip()} – die App läuft wieder ohne Notfallzugang")
+                else:
+                    c.log(f"✗ {label}: Keine Rückmeldung der App im Protokoll von „{name}“ – Kennwort vermutlich nicht gesetzt "
+                          "(läuft dort eine App mit dem Kern des neuen Bauportals?)")
+        except Exception as ex:  # noqa: BLE001
+            c.log(f"✗ Zugang nicht gesetzt: {ex}")
+        finally:
+            with _running_lock:
+                _running.discard(pid)
 
     threading.Thread(target=go, daemon=True).start()
     return True

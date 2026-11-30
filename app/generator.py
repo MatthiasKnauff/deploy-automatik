@@ -1,4 +1,5 @@
 """Erzeugt den Inhalt eines neuen Repositorys: Startprogramm, Dockerfile, Pipeline, Compose-Vorlage."""
+import re
 
 TEMPLATES = {
     "python": "Python (Flask)",
@@ -229,9 +230,41 @@ def compose_template(p):
         "      TZ: Europe/Berlin",
     ]
     lines += [f"      {k}: ${{{k}}}" for k in env_keys]
+    lines += NOTFALL_ZEILEN
     if p.get("volume_path"):
         lines += ["    volumes:", f"      - daten:{p['volume_path']}", ""] + VOLUME_BLOCK
     return "\n".join(lines) + "\n"
+
+
+# Notfallzugang (Apps mit dem Kern des neuen Bauportals): gesetzt nur für einen Neustart, den die Deploy-Automatik
+# über „Zugang setzen“ macht – danach sind die Werte wieder leer.
+NOTFALL_ZEILEN = [
+    "      NOTFALL_ANMELDENAME: ${NOTFALL_ANMELDENAME:-}",
+    "      NOTFALL_KENNWORT: ${NOTFALL_KENNWORT:-}",
+]
+
+
+def eigene_vorlage(text):
+    """Ist die Compose-Vorlage im Repository von Hand gemacht (mehr als der eine Dienst „app“, z. B. Datenbank und Dienste)?
+    Dann darf die Deploy-Automatik sie nicht durch ihre eigene ersetzen."""
+    if not text:
+        return False
+    teil = text.split("\nservices:", 1)[-1].split("\nvolumes:", 1)[0]
+    dienste = re.findall(r"^  ([A-Za-z0-9_.-]+):\s*$", teil, flags=re.M)
+    return any(d != "app" for d in dienste)
+
+
+def vorlage_ergaenzen(text, keys):
+    """In einer eigenen Vorlage beim Dienst „app“ fehlende Variablen als ${NAME} ergänzen – sonst bleibt alles, wie es ist."""
+    zeilen = text.split("\n")
+    try:
+        app = zeilen.index("  app:")
+        env = next(i for i in range(app + 1, len(zeilen)) if zeilen[i].strip() == "environment:" and zeilen[i].startswith("    "))
+    except (ValueError, StopIteration):
+        return text
+    da = set(re.findall(r"^\s{6}([A-Z0-9_]+):", "\n".join(zeilen[env:]), flags=re.M))
+    neu = [f"      {k}: ${{{k}}}" for k in sorted(keys) if k not in da]
+    return "\n".join(zeilen[:env + 1] + neu + zeilen[env + 1:])
 
 
 # Named Volume mit festem Namen (z. B. zuhause-test / zuhause-prod) – liegt im Docker-Datenordner des Servers

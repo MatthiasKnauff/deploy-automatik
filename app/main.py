@@ -365,6 +365,40 @@ def project_edit(pid):
     return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f={})
 
 
+@app.route("/projekt/<int:pid>/zugang", methods=["GET", "POST"])
+@login_required
+def project_access(pid):
+    """Benutzer und Kennwort in der App setzen (vergessenes Kennwort) – über den Notfallzugang der App."""
+    p = db.project(pid)
+    if not p:
+        return redirect("/")
+    d = p["data"]
+    envs = [w for w in ("test", "prod") if d.get(w) and d.get(f"{w}_stack_id")]
+    if request.method == "POST":
+        f = request.form
+        wo = [w for w in envs if f.get(w)]
+        name, kw = f.get("anmeldename", "").strip().lower(), f.get("kennwort", "")
+        fehler = []
+        if not wo:
+            fehler.append("Bitte Test oder Produktiv wählen.")
+        if len(kw) < 10:
+            fehler.append("Das Kennwort braucht mindestens 10 Zeichen.")
+        if kw != f.get("kennwort2", ""):
+            fehler.append("Die beiden Kennwörter sind nicht gleich.")
+        if name and not re.fullmatch(r"[a-z0-9._@-]{2,60}", name):
+            fehler.append("Anmeldename: nur Buchstaben, Ziffern und . _ @ -")
+        if not fehler and runner.is_running(pid):
+            fehler.append("Die Deploy-Automatik arbeitet gerade an diesem Projekt – bitte kurz warten.")
+        if fehler:
+            for x in fehler:
+                flash(x, "fehler")
+            return render_template("access.html", p=p, d=d, envs=envs, name=name, wo=wo)
+        runner.set_access(pid, wo, name, kw)
+        flash("Läuft – die App startet kurz neu (etwa eine Minute). Das Ergebnis steht unten im Protokoll.", "ok")
+        return redirect(url_for("project", pid=pid))
+    return render_template("access.html", p=p, d=d, envs=envs, name="", wo=envs[:1])
+
+
 def _env_text(env):
     return "\n".join(f"{k}={v}" for k, v in (env or {}).items())
 
