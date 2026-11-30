@@ -1,7 +1,7 @@
 # Deploy-Automatik selbst – Image trägt die Pipeline ein, Port und Datenordner kommen aus dem Portainer-Stack.
 services:
   deploy-automatik:
-    image: ghcr.io/matthiasknauff/deploy-automatik:test-8ae32c5
+    image: ghcr.io/matthiasknauff/deploy-automatik:test-692f2a8
     container_name: deploy-automatik
     restart: unless-stopped
     ports:
