@@ -250,10 +250,19 @@ def _links(p):
     d = p["data"]
     repo = f"https://github.com/{d['owner']}/{d['slug']}"
     links = {"repo": repo, "actions": f"{repo}/actions"}
+    npm = db.get_setting("npm_url")
     for w in ("test", "prod"):
         e = d.get(w)
         if e:
             links[w] = f"https://{e['domain']}" if e.get("domain") else f"http://{e['host']}:{e['host_port']}"
+            srv = db.server(e["server_id"])
+            sid = d.get(f"{w}_stack_id")
+            if srv and sid:
+                name = "deploy-automatik" if d.get("kind") == "self" else f"{d['slug']}-{w}"
+                links[f"{w}_stack"] = (f"{srv['url'].rstrip('/')}/#!/{srv['endpoint_id']}/docker/stacks/{name}"
+                                       f"?id={sid}&type=2&regular=true")
+            if npm and d.get(f"{w}_proxy_id"):
+                links[f"{w}_proxy"] = f"{npm.rstrip('/')}/nginx/proxy"
     if d.get("files_commit"):
         try:
             rel = GitHub(db.get_setting("github_token")).latest_release(d["owner"], d["slug"])

@@ -71,3 +71,20 @@ code { background: #f0efea; padding: 1px 5px; border-radius: 4px; font-size: 13p
 .flow span { background: var(--accent-2); color: var(--accent); padding: 3px 9px; border-radius: 99px; }
 .row .check { margin: 0; }
 .datafield label:first-child { margin-top: 12px; }
+
+/* Linkleiste auf der Projektseite */
+.chips { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 4px 0 18px; }
+.chipgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chiplabel { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
+.chiplabel.test { color: var(--wait); }
+.chiplabel.prod { color: var(--ok); }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px 5px 8px; border: 1px solid var(--line); border-radius: 99px;
+  background: var(--panel); color: var(--text); font-size: 13.5px; font-weight: 550; white-space: nowrap; transition: border-color .15s, background .15s; }
+.chip:hover { text-decoration: none; border-color: var(--c, var(--accent)); background: var(--cb, var(--accent-2)); }
+.chip svg { width: 18px; height: 18px; padding: 2px; border-radius: 50%; fill: none; stroke: #fff; stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round; background: var(--c, var(--accent)); flex: none; }
+.chip.gh { --c: #24292f; --cb: #f3f4f6; }
+.chip.pt { --c: #13bef9; --cb: #e9f8fe; }
+.chip.npm { --c: #f15833; --cb: #fff0ec; }
+.chip.test { --c: #b7860b; --cb: var(--wait-bg); }
+.chip.prod { --c: var(--ok); --cb: var(--ok-bg); }
