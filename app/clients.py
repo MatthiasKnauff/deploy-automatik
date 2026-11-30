@@ -355,13 +355,13 @@ class Portainer:
         return self._req("GET", f"/api/endpoints/{endpoint_id}/docker/info").json().get("DockerRootDir", "")
 
     @staticmethod
-    def stack_body(name, repo_url, ref, env, auth=None, interval="1m"):
+    def stack_body(name, repo_url, ref, env, auth=None, interval="1m", compose="docker-compose.yml"):
         return {
             "name": name,
             "repositoryURL": repo_url,
             "repositoryReferenceName": ref,
-            "composeFile": "docker-compose.yml",
-            "composeFilePathInRepository": "docker-compose.yml",
+            "composeFile": compose,
+            "composeFilePathInRepository": compose,
             "repositoryAuthentication": bool(auth),
             "repositoryUsername": auth[0] if auth else "",
             "repositoryPassword": auth[1] if auth else "",
@@ -375,7 +375,7 @@ class Portainer:
         return (f"{self.url}/api/stacks/create/standalone/repository?endpointId={endpoint_id}",
                 f"{self.url}/api/stacks?type=2&method=repository&endpointId={endpoint_id}")
 
-    def update_git_stack(self, stack_id, endpoint_id, ref, env, auth=None, interval="1m"):
+    def update_git_stack(self, stack_id, endpoint_id, ref, env, auth=None, interval="1m"):  # noqa: PLR0913
         """Einstellungen eines Git-Stacks ändern, ohne neu auszurollen – v. a. das automatische Abfragen.
         Portainer übernimmt dabei auch Umgebung und Zugangsdaten, darum werden sie immer mitgeschickt."""
         body = {"autoUpdate": auto_update(interval), "env": [{"name": k, "value": str(v)} for k, v in env.items()],
@@ -391,8 +391,42 @@ class Portainer:
                 "env": [{"name": k, "value": str(v)} for k, v in env.items()], "prune": False, "pullImage": True}
         self._req("PUT", f"/api/stacks/{stack_id}/git/redeploy?endpointId={endpoint_id}", json=body, timeout=600)
 
-    def create_git_stack(self, endpoint_id, name, repo_url, ref, env, auth=None, interval="1m"):
-        body = self.stack_body(name, repo_url, ref, env, auth, interval)
+    # ---- vorhandene Stacks (Übernahme)
+    def stacks(self, endpoint_id):
+        return [st for st in self._req("GET", "/api/stacks").json() if int(st.get("EndpointId", -1)) == int(endpoint_id)]
+
+    def stack(self, stack_id):
+        return self._req("GET", f"/api/stacks/{stack_id}").json()
+
+    def stack_file(self, stack_id):
+        return self._req("GET", f"/api/stacks/{stack_id}/file").json().get("StackFileContent", "")
+
+    def stack_ports(self, endpoint_id, project):
+        flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
+        cs = self._req("GET", f"/api/endpoints/{endpoint_id}/docker/containers/json", params={"all": 1, "filters": flt}).json()
+        return sorted({int(p["PublicPort"]) for c in cs for p in c.get("Ports", []) if p.get("PublicPort")})
+
+    def project_logs(self, endpoint_id, project):
+        flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
+        cs = self._req("GET", f"/api/endpoints/{endpoint_id}/docker/containers/json", params={"all": 1, "filters": flt}).json()
+        return "\n".join(self.logs(endpoint_id, c["Id"]) for c in cs)
+
+    def update_file_stack(self, stack_id, endpoint_id, env):
+        """Stack aus einer Compose-Datei (ohne Git) mit neuer Umgebung neu ausrollen."""
+        body = {"stackFileContent": self.stack_file(stack_id), "prune": False, "pullImage": True,
+                "env": [{"name": k, "value": str(v)} for k, v in env.items()]}
+        self._req("PUT", f"/api/stacks/{stack_id}", params={"endpointId": endpoint_id}, json=body, timeout=600)
+
+    def create_file_stack(self, endpoint_id, name, content, env):
+        body = {"name": name, "stackFileContent": content, "env": [{"name": k, "value": str(v)} for k, v in env.items()]}
+        r = self._req("POST", f"/api/stacks/create/standalone/string?endpointId={endpoint_id}", ok=(200, 201, 404, 405),
+                      json=body, timeout=600)
+        if r.status_code in (404, 405):
+            r = self._req("POST", f"/api/stacks?type=2&method=string&endpointId={endpoint_id}", json=body, timeout=600)
+        return r.json()
+
+    def create_git_stack(self, endpoint_id, name, repo_url, ref, env, auth=None, interval="1m", compose="docker-compose.yml"):
+        body = self.stack_body(name, repo_url, ref, env, auth, interval, compose)
         r = self._req("POST", f"/api/stacks/create/standalone/repository?endpointId={endpoint_id}",
                       ok=(200, 201, 404, 405), json=body, timeout=600)
         if r.status_code in (404, 405):  # ältere Portainer-Versionen

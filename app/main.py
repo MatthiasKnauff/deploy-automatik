@@ -25,7 +25,7 @@ STATUS_ICON = {"offen": "○", "läuft": "◐", "erledigt": "✓", "übersprunge
 
 @app.context_processor
 def inject():
-    return {"STATUS_ICON": STATUS_ICON, "TEMPLATES": {**TEMPLATES, "self": "Deploy-Automatik selbst"},
+    return {"STATUS_ICON": STATUS_ICON, "TEMPLATES": {**TEMPLATES, "self": "Deploy-Automatik selbst", "vorhanden": "Vorhandene App (übernommen)"},
             "APP_VERSION": APP_VERSION}
 
 
@@ -120,7 +120,8 @@ def _parse_poll(f, which, current=1):
     return n
 
 
-def _parse_env(text):
+def _parse_env(text, reserved=True):
+    """reserved=False bei übernommenen Apps: deren Stack-Umgebung wird 1:1 gepflegt."""
     env = {}
     for line in (text or "").splitlines():
         line = line.strip()
@@ -132,7 +133,7 @@ def _parse_env(text):
         k = k.strip()
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
             raise ValueError(f"„{k}“ ist kein gültiger Variablenname")
-        if k in ("HOST_PORT", "APP_ENV", "APP_VERSION", "TZ"):
+        if reserved and k in ("HOST_PORT", "APP_ENV", "APP_VERSION", "TZ"):
             raise ValueError(f"„{k}“ setzt die App selbst")
         env[k] = v.strip()
     return env
@@ -257,7 +258,7 @@ def _links(p):
             srv = db.server(e["server_id"])
             sid = d.get(f"{w}_stack_id")
             if srv and sid:
-                name = "deploy-automatik" if d.get("kind") == "self" else f"{d['slug']}-{w}"
+                name = e.get("stack_name") or ("deploy-automatik" if d.get("kind") == "self" else f"{d['slug']}-{w}")
                 links[f"{w}_stack"] = (f"{srv['url'].rstrip('/')}/#!/{srv['endpoint_id']}/docker/stacks/{name}"
                                        f"?id={sid}&type=2&regular=true")
             px = db.proxy(d.get(f"{w}_proxy_npm")) if d.get(f"{w}_proxy_npm") else db.proxy_for_server(srv)
@@ -313,13 +314,13 @@ def project_edit(pid):
             port, env = e["host_port"], e.get("env") or {}
             if not is_self:
                 try:
-                    port = int(f.get(f"{w}_port") or 0)
+                    port = e["host_port"] if e.get("adopted") else int(f.get(f"{w}_port") or 0)
                     assert 1 <= port <= 65535
                 except (ValueError, AssertionError):
                     errors.append(f"{label}: Port ungültig.")
                     port = e["host_port"]
                 try:
-                    env = _parse_env(f.get(f"{w}_env"))
+                    env = _parse_env(f.get(f"{w}_env"), reserved=not e.get("adopted"))
                 except ValueError as ex:
                     errors.append(f"{label}: {ex}")
             old_poll = int(e.get("poll", 1) or 0)
@@ -406,6 +407,112 @@ def _env_text(env):
 app.jinja_env.filters["envtext"] = _env_text
 
 
+@app.get("/api/stacks")
+@login_required
+def api_stacks():
+    srv = db.server(int(request.args.get("server") or 0))
+    if not srv:
+        return jsonify(ok=False, error="Server fehlt")
+    try:
+        pt = Portainer(srv["url"], srv["api_key"], srv["verify_tls"])
+        known = {(p["data"][w].get("server_id"), p["data"].get(f"{w}_stack_id")) for p in db.projects()
+                 for w in ("test", "prod") if p["data"].get(w)}
+        out = [{"id": st["Id"], "name": st["Name"], "git": (st.get("GitConfig") or {}).get("URL", ""),
+                "schon": (srv["id"], st["Id"]) in known} for st in pt.stacks(srv["endpoint_id"])]
+        return jsonify(ok=True, stacks=sorted(out, key=lambda x: x["name"]))
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=str(e))
+
+
+def _adopt_env(srv, stack_id):
+    """Liest einen vorhandenen Portainer-Stack aus: Art, Zweig, Compose-Datei, Umgebung, Port, Abfrage, Proxy-Host."""
+    pt = Portainer(srv["url"], srv["api_key"], srv["verify_tls"])
+    st = pt.stack(stack_id)
+    git = st.get("GitConfig") or {}
+    ports = pt.stack_ports(srv["endpoint_id"], st["Name"])
+    interval = ((st.get("AutoUpdate") or {}).get("Interval") or "")
+    poll = int(interval[:-1]) if interval.endswith("m") and interval[:-1].isdigit() else \
+        (int(interval[:-1]) * 60 if interval.endswith("h") and interval[:-1].isdigit() else 0)
+    e = {"server_id": srv["id"], "server_name": srv["name"], "host": srv["host"],
+         "host_port": ports[0] if ports else 0, "ports": ports, "domain": "", "poll": poll,
+         "env": {x["name"]: x.get("value", "") for x in (st.get("Env") or [])},
+         "volume_name": "", "data_path": "", "adopted": True, "stack_name": st["Name"],
+         "stack_type": "git" if git.get("URL") else "file",
+         "ref": git.get("ReferenceName", ""), "compose_file": git.get("ConfigFilePath") or st.get("EntryPoint") or "",
+         "repo_url": git.get("URL", "")}
+    proxy_id = proxy_npm = None
+    px = db.proxy_for_server(srv)
+    if px and ports:
+        try:
+            for h in ProxyManager(px["url"], px["email"], px["password"])._req("GET", "/api/nginx/proxy-hosts").json():
+                if h.get("forward_host") == srv["host"] and int(h.get("forward_port", 0)) in ports:
+                    e["domain"], proxy_id, proxy_npm = h["domain_names"][0], h["id"], px["id"]
+                    e["host_port"] = int(h["forward_port"])
+                    break
+        except Exception:  # noqa: BLE001
+            pass
+    return e, st["Id"], proxy_id, proxy_npm
+
+
+@app.route("/uebernehmen", methods=["GET", "POST"])
+@login_required
+def adopt():
+    servers = db.servers()
+    owner = db.get_setting("github_owner")
+    f = request.form
+    if request.method == "POST":
+        errors, data = [], {}
+        name = f.get("name", "").strip()
+        repo = f.get("repo", "").strip().removeprefix("https://github.com/").removesuffix(".git").strip("/")
+        if "/" not in repo:
+            repo = f"{owner}/{repo}" if repo else ""
+        if not name or not repo:
+            errors.append("Name und Repository angeben.")
+        envs = [w for w in ("test", "prod") if f.get(f"{w}_stack")]
+        if "prod" not in envs:
+            errors.append("Bitte den Stack wählen, der produktiv läuft (Test ist freiwillig).")
+        gh_repo = None
+        if not errors:
+            try:
+                gh_repo = GitHub(db.get_setting("github_token")).repo(*repo.split("/", 1))
+                if not gh_repo:
+                    errors.append(f"Repository {repo} nicht gefunden.")
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"GitHub: {e}")
+        for w in envs:
+            srv = db.server(int(f.get(f"{w}_server") or 0))
+            if not srv:
+                errors.append("Server wählen.")
+                continue
+            try:
+                e, sid, proxy_id, proxy_npm = _adopt_env(srv, int(f.get(f"{w}_stack")))
+                data[w] = e
+                data[f"{w}_stack_id"] = sid
+                if proxy_id:
+                    data.update({f"{w}_proxy_id": proxy_id, f"{w}_proxy_domain": e["domain"], f"{w}_proxy_npm": proxy_npm})
+            except Exception as ex:  # noqa: BLE001
+                errors.append(f"{'Test' if w == 'test' else 'Produktiv'}: Stack nicht lesbar ({ex})")
+        if errors:
+            for e in errors:
+                flash(e, "fehler")
+            return render_template("adopt.html", servers=servers, owner=owner, f=f)
+        o, slug = gh_repo["full_name"].split("/", 1)
+        data.update({"kind": "adopted", "name": name, "slug": slug, "owner": o, "description": gh_repo.get("description") or "",
+                     "private": bool(gh_repo.get("private")), "template": "vorhanden", "container_port": None,
+                     "volume_path": "", "test": data.get("test"), "prod": data.get("prod"), "repo_created": True,
+                     "repo_url": gh_repo["html_url"], "clone_url": gh_repo["clone_url"], "files_commit": "vorhanden"})
+        teile = [f"{'Test' if w == 'test' else 'Produktiv'}: {data[w]['stack_name']} auf {data[w]['server_name']}"
+                 + (f" · {data[w]['domain']}" if data[w].get("domain") else "") for w in ("test", "prod") if data.get(w)]
+        pid = db.create_project(name, slug, data, [("adopt", "Vorhandene App übernommen")])
+        db.set_step(pid, "adopt", "erledigt", " · ".join(teile))
+        db.add_log(pid, f"Vorhandene App übernommen: {o}/{slug} – " + " · ".join(teile))
+        for w in ("test", "prod"):
+            if data.get(w) and not data[w]["host_port"]:
+                db.add_log(pid, f"Hinweis: für {data[w]['stack_name']} wurde kein veröffentlichter Port gefunden")
+        return redirect(url_for("project", pid=pid))
+    return render_template("adopt.html", servers=servers, owner=owner, f=f)
+
+
 @app.route("/projekt/<int:pid>/umziehen", methods=["GET", "POST"])
 @login_required
 def project_move(pid):
@@ -422,6 +529,8 @@ def project_move(pid):
         w = f.get("ziel")
         try:
             target, port = int(f.get("server") or 0), int(f.get("port") or 0)
+            if w in envs and d[w].get("adopted"):
+                port = int(d[w]["host_port"])  # steht in der Compose-Datei der App
             assert 1 <= port <= 65535
         except (ValueError, AssertionError):
             target, port = 0, 0

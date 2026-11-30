@@ -162,7 +162,27 @@ def _which(c):
 
 
 def _stack_name(c, which):
-    return SELF_NAME if c.p.get("kind") == "self" else f"{c.slug}-{which}"
+    e = c.p.get(which) or {}
+    return e.get("stack_name") or (SELF_NAME if c.p.get("kind") == "self" else f"{c.slug}-{which}")
+
+
+def _ref(c, which):
+    """Zweig, aus dem Portainer den Stack holt – bei übernommenen Apps der bisherige."""
+    return (c.p.get(which) or {}).get("ref") or f"refs/heads/deploy-{which}"
+
+
+def _auth(c):
+    return (c.gh.user()[0], db.get_setting("github_token")) if c.p.get("private") else None
+
+
+def _redeploy(c, which, env):
+    """Stack mit dieser Umgebung neu ausrollen – Git-Stack oder Stack aus Compose-Datei."""
+    e, srv = c.env(which)
+    pt, stack_id = c.portainer(srv), c.p.get(f"{which}_stack_id")
+    if e.get("stack_type") == "file":
+        pt.update_file_stack(stack_id, srv["endpoint_id"], env)
+    else:
+        pt.redeploy_git_stack(stack_id, srv["endpoint_id"], _ref(c, which), env, _auth(c))
 
 
 def step_check(c):
@@ -274,6 +294,8 @@ def _registry(c, pt, srv):
 
 
 def _stack_env(e):
+    if e.get("adopted"):  # übernommene App: Umgebung genau so, wie sie im Stack steht
+        return dict(e.get("env") or {})
     env = {"HOST_PORT": e["host_port"], **e.get("env", {})}
     if e.get("volume_name"):
         env["VOLUME_NAME"] = e["volume_name"]
@@ -481,7 +503,7 @@ def apply_settings(pid, changes, keys_changed):
             if keys_changed and c.p.get("eigene_compose"):
                 c.log("Eigene Compose-Vorlage aus der ZIP – sie bleibt unverändert. Neue Variablen gehen an den Stack; "
                       "in deploy/compose.template.yml müssen sie als ${NAME} vorkommen.")
-            elif keys_changed and c.p.get("files_commit") and c.p.get("kind") != "self":
+            elif keys_changed and c.p.get("files_commit") and c.p.get("kind") not in ("self", "adopted"):
                 alt = c.gh.file_text(c.owner, c.slug, "deploy/compose.template.yml")
                 if eigene_vorlage(alt):
                     # eigene Vorlage (mehrere Dienste, z. B. Datenbank): nur fehlende Variablen beim Dienst „app“ ergänzen – nie ersetzen
@@ -501,21 +523,17 @@ def apply_settings(pid, changes, keys_changed):
                 label = "Test" if which == "test" else "Produktiv"
                 e, srv = c.env(which)
                 stack_id = c.p.get(f"{which}_stack_id")
-                if ch.get("poll") and stack_id and not (ch["port"] or ch["env"]):
-                    pt = c.portainer(srv)
-                    login, token = c.gh.user()[0], db.get_setting("github_token")
-                    pt.update_git_stack(stack_id, srv["endpoint_id"], f"refs/heads/deploy-{which}", _stack_env(e),
-                                        (login, token) if c.p["private"] else None, interval_of(e))
+                git = e.get("stack_type") != "file"
+                if ch.get("poll") and stack_id and git and not (ch["port"] or ch["env"]):
+                    c.portainer(srv).update_git_stack(stack_id, srv["endpoint_id"], _ref(c, which), _stack_env(e),
+                                                      _auth(c), interval_of(e))
                     c.log(f"{label}: {_poll_text(e)}")
                 if (ch["port"] or ch["env"]) and stack_id:
-                    pt = c.portainer(srv)
-                    login, token = c.gh.user()[0], db.get_setting("github_token")
-                    pt.redeploy_git_stack(stack_id, srv["endpoint_id"], f"refs/heads/deploy-{which}", _stack_env(e),
-                                          (login, token) if c.p["private"] else None)
+                    _redeploy(c, which, _stack_env(e))
                     c.log(f"{label}: Stack mit den neuen Einstellungen neu gestartet")
-                    if ch.get("poll"):
-                        pt.update_git_stack(stack_id, srv["endpoint_id"], f"refs/heads/deploy-{which}", _stack_env(e),
-                                            (login, token) if c.p["private"] else None, interval_of(e))
+                    if ch.get("poll") and git:
+                        c.portainer(srv).update_git_stack(stack_id, srv["endpoint_id"], _ref(c, which), _stack_env(e),
+                                                          _auth(c), interval_of(e))
                         c.log(f"{label}: {_poll_text(e)}")
                 if ch["port"] and not ch["domain"] and c.p.get(f"{which}_proxy_id"):
                     c.npm_of(which).update_forward(c.p[f"{which}_proxy_id"], srv["host"], e["host_port"])
@@ -555,27 +573,29 @@ def set_access(pid, which_list, anmeldename, kennwort):
                 if not stack_id:
                     c.log(f"{label}: noch kein Stack – übersprungen")
                     continue
-                compose = c.gh.file_text(c.owner, c.slug, "docker-compose.yml", f"deploy-{which}") or ""
+                pt = c.portainer(srv)
+                if c.p.get("kind") == "adopted":
+                    compose = pt.stack_file(stack_id)
+                else:
+                    compose = c.gh.file_text(c.owner, c.slug, "docker-compose.yml", f"deploy-{which}") or ""
                 if "NOTFALL_KENNWORT" not in compose:
-                    c.log(f"✗ {label}: Die App bekommt den Notfallzugang nicht – in deploy/compose.template.yml fehlt beim Dienst „app“ "
+                    c.log(f"✗ {label}: Die App bekommt den Notfallzugang nicht – in ihrer Compose-Datei fehlt beim Dienst „app“ "
                           "NOTFALL_ANMELDENAME: ${NOTFALL_ANMELDENAME:-} und NOTFALL_KENNWORT: ${NOTFALL_KENNWORT:-} "
                           "(nach dem nächsten Build bzw. der nächsten Freigabe geht es dann)")
                     continue
-                pt = c.portainer(srv)
-                auth = (c.gh.user()[0], db.get_setting("github_token")) if c.p["private"] else None
-                ref, normal = f"refs/heads/deploy-{which}", _stack_env(e)
-                name = f"{c.slug}-{which}"
+                normal = _stack_env(e)
+                name = _stack_name(c, which)
                 try:
-                    pt.redeploy_git_stack(stack_id, srv["endpoint_id"], ref, {**normal, "NOTFALL_ANMELDENAME": anmeldename, "NOTFALL_KENNWORT": kennwort}, auth)
+                    _redeploy(c, which, {**normal, "NOTFALL_ANMELDENAME": anmeldename, "NOTFALL_KENNWORT": kennwort})
                     c.log(f"{label}: App startet mit dem Notfallzugang für „{anmeldename or 'die Administrator:in'}“ …")
                     meldung, bis = "", time.time() + NOTFALL_WARTEN
                     while time.time() < bis and not meldung:
                         time.sleep(5)
-                        zeilen = [z for z in pt.logs(srv["endpoint_id"], name).splitlines() if "Notfallzugang" in z]
+                        zeilen = [z for z in pt.project_logs(srv["endpoint_id"], name).splitlines() if "Notfallzugang" in z]
                         meldung = zeilen[-1].strip() if zeilen else ""
                 finally:
                     # immer wieder ohne die beiden Werte starten – auch wenn etwas schiefging
-                    pt.redeploy_git_stack(stack_id, srv["endpoint_id"], ref, normal, auth)
+                    _redeploy(c, which, normal)
                 if "gesetzt" in meldung:
                     c.log(f"✓ {label}: Kennwort für „{anmeldename or 'die Administrator:in'}“ gesetzt – die App läuft wieder ohne Notfallzugang")
                 elif meldung:
@@ -750,8 +770,12 @@ def _move(pid, which, target_sid, port, remove_old):
             c.log(f"Umzug {label}: Volume {v} übertragen ({size / 1048576:.1f} MB)")
         # --- neuen Stack anlegen
         new_e = {**e, "server_id": dst["id"], "server_name": dst["name"], "host": dst["host"], "host_port": int(port)}
-        st = pd.create_git_stack(ed, name, c.p["clone_url"], f"refs/heads/deploy-{which}", _stack_env(new_e),
-                                 (login, token) if c.p["private"] else None, interval_of(new_e))
+        if e.get("stack_type") == "file":
+            st = pd.create_file_stack(ed, name, ps.stack_file(src_stack), _stack_env(new_e))
+        else:
+            st = pd.create_git_stack(ed, name, e.get("repo_url") or c.p["clone_url"], _ref(c, which), _stack_env(new_e),
+                                     (login, token) if c.p["private"] else None, interval_of(new_e),
+                                     e.get("compose_file") or "docker-compose.yml")
     except Exception as ex:  # noqa: BLE001
         c.log(f"✗ Umzug {label} abgebrochen: {ex}")
         try:

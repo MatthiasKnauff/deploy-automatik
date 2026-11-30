@@ -2,7 +2,7 @@
 {% block content %}
 <div class="row" style="margin-bottom:16px">
   <h1 style="margin:0">Projekte</h1><span class="spacer"></span>
-  {% if ready %}<a class="btn" href="/neu">Neues Projekt</a>{% endif %}
+  {% if ready %}<a class="btn secondary" href="/uebernehmen">Vorhandene übernehmen</a> <a class="btn" href="/neu">Neues Projekt</a>{% endif %}
 </div>
 
 {% if not ready %}

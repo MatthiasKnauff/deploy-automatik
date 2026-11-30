@@ -9,16 +9,19 @@
     <div class="hint">{{ e.server_name }} ({{ e.host }}){% if e.volume_name %} · Volume {{ e.volume_name }}{% endif %}</div>
     {% if not is_self %}
     <label>Port auf dem Server</label>
-    <input name="{{ w }}_port" value="{{ f.get(w ~ '_port', e.host_port) }}" inputmode="numeric">
+    <input name="{{ w }}_port" value="{{ f.get(w ~ '_port', e.host_port) }}" inputmode="numeric" {{ 'readonly title="steht in der Compose-Datei der App"' | safe if e.adopted }}>
+    {% if e.adopted %}<div class="hint">Übernommene App: der Port steht in ihrer Compose-Datei.</div>{% endif %}
     {% endif %}
     <label>Domain</label>
     <input name="{{ w }}_domain" value="{{ f.get(w ~ '_domain', e.domain or '') }}" placeholder="{{ 'zuhause-test.knauff.info' if w == 'test' else 'zuhause.knauff.info' }}">
     {% set poll = (e.poll if e.poll is defined else 1) %}
+    {% if e.stack_type != 'file' %}
     <label>Automatisch aktualisieren</label>
     <div class="row" style="flex-wrap:nowrap">
       <label class="check"><input type="checkbox" name="{{ w }}_poll_on" value="1" {{ 'checked' if (f.get(w ~ '_poll_on') == '1' if f else poll > 0) }}> Portainer prüft alle</label>
       <input name="{{ w }}_poll_min" value="{{ f.get(w ~ '_poll_min', poll if poll > 0 else 1) }}" inputmode="numeric" style="width:70px"> Minuten
     </div>
+    {% else %}<input type="hidden" name="{{ w }}_poll_on" value="{{ '1' if poll > 0 else '' }}"><input type="hidden" name="{{ w }}_poll_min" value="{{ poll or 1 }}">{% endif %}
     {% if not is_self %}
     <label>Umgebungsvariablen</label>
     <textarea name="{{ w }}_env" rows="6" placeholder="NAME=Wert">{{ f.get(w ~ '_env', e.env | envtext) }}</textarea>

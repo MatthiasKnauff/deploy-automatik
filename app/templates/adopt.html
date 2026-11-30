@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Vorhandene App übernehmen</h1>
+<div class="panel small muted" style="margin-bottom:16px">
+  Für Apps, die schon laufen – z. B. das alte Bauportal. Die App liest die vorhandenen Portainer-Stacks aus
+  (Umgebungsvariablen, Zweig, Port, automatisches Abfragen) und sucht den passenden Proxy-Host.
+  <strong>Es wird nichts verändert</strong>: Repository, Pipeline, Stacks und Daten bleiben, wie sie sind.
+  Danach gehen Freigabe-Knopf, „Einstellungen bearbeiten“, „Zugang setzen“, „Umziehen“ und „Löschen“ wie bei den anderen Projekten.
+</div>
+<form method="post">
+<div class="panel" style="max-width:720px">
+  <label>Name</label>
+  <input name="name" value="{{ f.get('name','') }}" placeholder="z. B. Bauportal (alt)" required>
+  <label>GitHub-Repository</label>
+  <input name="repo" value="{{ f.get('repo','') }}" placeholder="{{ owner }}/bauplattform" required>
+</div>
+<div class="grid2">
+  {% for w, label, cls in [('prod','Produktivserver','tag-prod'), ('test','Testserver (freiwillig)','tag-test')] %}
+  <div class="envbox panel">
+    <h3 class="{{ cls }}">{{ label }}</h3>
+    <label>Docker-Server</label>
+    <select name="{{ w }}_server" id="{{ w }}_server">
+      {% for s in servers %}<option value="{{ s.id }}" {{ 'selected' if f.get(w ~ '_server') == s.id|string }}>{{ s.name }} ({{ s.host }})</option>{% endfor %}
+    </select>
+    <label>Portainer-Stack</label>
+    <select name="{{ w }}_stack" id="{{ w }}_stack"><option value="">{{ '– keiner –' if w == 'test' else '– bitte wählen –' }}</option></select>
+    <div class="hint" id="{{ w }}_hint"></div>
+  </div>
+  {% endfor %}
+</div>
+<p><button>Übernehmen</button></p>
+</form>
+<script>
+async function lade(w) {
+  const sel = document.getElementById(w + '_stack'), hint = document.getElementById(w + '_hint');
+  hint.textContent = 'Lade Stacks …';
+  const j = await (await fetch('/api/stacks?server=' + document.getElementById(w + '_server').value)).json();
+  sel.length = 1;
+  if (!j.ok) { hint.textContent = j.error; hint.style.color = 'var(--err)'; return; }
+  hint.textContent = j.stacks.length ? '' : 'Auf diesem Server gibt es keine Stacks.'; hint.style.color = '';
+  for (const st of j.stacks) {
+    const o = document.createElement('option'); o.value = st.id;
+    o.textContent = st.name + (st.git ? ' · Git' : ' · Compose-Datei') + (st.schon ? ' · schon in der Liste' : '');
+    o.disabled = st.schon; sel.appendChild(o);
+  }
+}
+for (const w of ['prod', 'test']) { document.getElementById(w + '_server').addEventListener('change', () => lade(w)); lade(w); }
+</script>
+{% endblock %}

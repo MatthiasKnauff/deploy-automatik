@@ -9,7 +9,7 @@
   <div class="row">
     {% for w in envs %}
     <label class="check"><input type="radio" name="ziel" value="{{ w }}" {{ 'checked' if (f.get('ziel') or envs[-1]) == w }}
-      data-server="{{ d[w].server_id }}" data-port="{{ d[w].host_port }}">
+      data-server="{{ d[w].server_id }}" data-port="{{ d[w].host_port }}" data-fest="{{ '1' if d[w].adopted else '' }}">
       {{ 'Testserver' if w == 'test' else 'Produktivserver' }} <span class="muted small">(jetzt {{ d[w].server_name }} :{{ d[w].host_port }})</span></label>
     {% endfor %}
   </div>
@@ -40,7 +40,8 @@ function wahl(first) {
   const r = [...radios].find(x => x.checked); if (!r) return;
   [...server.options].forEach(o => o.disabled = o.value === r.dataset.server);
   if (server.selectedOptions[0]?.disabled) { const o = [...server.options].find(o => !o.disabled); if (o) server.value = o.value; }
-  if (!first || !port.value) port.value = r.dataset.port;
+  if (!first || !port.value || r.dataset.fest) port.value = r.dataset.port;
+  port.readOnly = !!r.dataset.fest; port.title = r.dataset.fest ? 'steht in der Compose-Datei der App' : '';
 }
 radios.forEach(r => r.addEventListener('change', () => wahl(false))); wahl(true);
 </script>

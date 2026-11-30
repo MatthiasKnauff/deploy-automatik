@@ -108,6 +108,14 @@ werden mit Inhalt übertragen, der Stack startet am neuen Ort mit denselben Eins
 neuen Server (bei anderem Proxy Manager wird der Eintrag dort neu angelegt). Wahlweise wird der alte Server aufgeräumt.
 Geht vor dem Start am neuen Ort etwas schief, läuft die App am alten Ort weiter.
 
+## Vorhandene Apps übernehmen
+
+Projekte → „Vorhandene übernehmen“: Repository angeben und je Server den laufenden Portainer-Stack wählen
+(Produktiv Pflicht, Test freiwillig). Die App liest Umgebungsvariablen, Zweig, Compose-Datei, Port und automatisches
+Abfragen aus und findet den passenden Proxy-Host. Es wird nichts verändert. Danach gehen Freigabe, Einstellungen,
+Zugang setzen, Umziehen und Löschen wie bei den anderen Projekten. Der Port bleibt, wie er in der Compose-Datei der App
+steht; beim Löschen sind Repository und GitHub-Images nicht vorausgewählt.
+
 ## So läuft es danach
 
 - **Push auf `main`** → Pipeline baut das Image, schreibt den Zweig `deploy-test` → Portainer
