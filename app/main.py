@@ -337,12 +337,45 @@ def _env_text(env):
 app.jinja_env.filters["envtext"] = _env_text
 
 
-@app.post("/projekt/<int:pid>/entfernen")
+PURGE_PARTS = [
+    ("stacks", "Portainer-Stacks und Container (Test und Produktiv)"),
+    ("volumes", "Volumes mit den Daten der App"),
+    ("images", "Images auf den Docker-Servern"),
+    ("proxy", "Proxy-Hosts im Proxy Manager, samt eigenem Zertifikat"),
+    ("packages", "Images auf GitHub (ghcr.io)"),
+    ("repo", "GitHub-Repository mit dem Programmcode"),
+]
+
+
+@app.route("/projekt/<int:pid>/loeschen", methods=["GET", "POST"])
 @login_required
 def project_delete(pid):
-    db.delete_project(pid)
-    flash("Aus der Liste entfernt. Repository, Stacks und Proxy-Hosts bleiben bestehen.", "ok")
-    return redirect("/")
+    p = db.project(pid)
+    if not p:
+        return redirect("/")
+    is_self = p["data"].get("kind") == "self"
+    if request.method == "POST":
+        if runner.is_running(pid):
+            flash("Die Einrichtung läuft gerade – bitte kurz warten.", "fehler")
+            return redirect(url_for("project_delete", pid=pid))
+        was = set() if is_self else {k for k, _ in PURGE_PARTS if request.form.get(k)}
+        if was and request.form.get("bestaetigung", "").strip() != p["slug"]:
+            flash(f"Zum Löschen bitte „{p['slug']}“ eintippen.", "fehler")
+            return redirect(url_for("project_delete", pid=pid))
+        if was:
+            ok, lines = runner.purge(pid, was)
+            if not ok:
+                for st, text in lines:
+                    flash(text, st)
+                flash("Nicht alles ließ sich löschen – das Projekt bleibt in der Liste, damit du es erneut versuchen kannst.",
+                      "fehler")
+                return redirect(url_for("project_delete", pid=pid))
+            for st, text in lines:
+                flash(text, st)
+        db.delete_project(pid)
+        flash(f"„{p['name']}“ ist vollständig entfernt." if was else f"„{p['name']}“ aus der Liste entfernt.", "ok")
+        return redirect("/")
+    return render_template("delete.html", p=p, d=p["data"], parts=PURGE_PARTS, is_self=is_self)
 
 
 @app.get("/api/projekt/<int:pid>")
@@ -373,6 +406,9 @@ def settings():
                     missing = [s for s in ("repo", "workflow", "write:packages") if s not in scopes]
                     if missing:
                         msg += f" Dem Token fehlen Rechte: {', '.join(missing)}."
+                    optional = [s for s in ("delete_repo", "delete:packages") if s not in scopes]
+                    if optional and not missing:
+                        msg += f" Zum vollständigen Löschen von Projekten fehlen noch: {', '.join(optional)}."
                 flash(msg, "ok" if "fehlen" not in msg else "fehler")
             except Exception as e:  # noqa: BLE001
                 flash(f"GitHub: {e}", "fehler")

@@ -1,5 +1,6 @@
 """Schnittstellen zu GitHub, Portainer und Nginx Proxy Manager."""
 import base64
+import json
 import os
 import time
 
@@ -109,6 +110,20 @@ class GitHub:
     def create_release(self, owner, name, tag, text):
         return self._req("POST", f"/repos/{owner}/{name}/releases",
                          json={"tag_name": tag, "target_commitish": "main", "name": tag, "body": text}).json()
+
+    def delete_repo(self, owner, name):
+        self._req("DELETE", f"/repos/{owner}/{name}", ok=(204, 404))
+
+    def packages_of_repo(self, owner, name, org):
+        """Container-Pakete (ghcr.io), die zu diesem Repository gehören – auch weitere Images aus deploy/images.txt."""
+        base = f"/orgs/{owner}/packages" if org else "/user/packages"
+        pk = self._req("GET", base, params={"package_type": "container", "per_page": 100}).json()
+        return [x["name"] for x in pk if (x.get("repository") or {}).get("name", "").lower() == name.lower()
+                or x["name"].lower() == name.lower()]
+
+    def delete_package(self, owner, package, org):
+        base = f"/orgs/{owner}/packages" if org else "/user/packages"
+        self._req("DELETE", f"{base}/container/{requests.utils.quote(package, safe='')}", ok=(204, 404))
 
     def latest_release(self, owner, name):
         r = self._req("GET", f"/repos/{owner}/{name}/releases/latest", ok=(200, 404))
@@ -232,6 +247,39 @@ class Portainer:
         self._req("DELETE", f"/api/endpoints/{endpoint_id}/docker/containers/{name}",
                   params={"force": "true"}, ok=(204, 404))
 
+    def stack_leftovers(self, endpoint_id, project):
+        """Container und Volumes, die Compose für dieses Projekt (= Stack-Name) angelegt hat.
+        Fremde Volumes (external, von anderen Apps mitbenutzt) tragen dieses Label nicht und bleiben unberührt."""
+        base = f"/api/endpoints/{endpoint_id}/docker"
+        flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
+        cs = self._req("GET", f"{base}/containers/json", params={"all": 1, "filters": flt}).json()
+        vols = self._req("GET", f"{base}/volumes", params={"filters": flt}).json().get("Volumes") or []
+        return [c["Id"] for c in cs], {v["Name"] for v in vols}
+
+    def images_of_repo(self, endpoint_id, image_base):
+        """Images ghcr.io/<owner>/<repo>[-name]:<tag> – Tags sind bei uns vX.Y.Z, test-…, test, latest."""
+        out = set()
+        for im in self._req("GET", f"/api/endpoints/{endpoint_id}/docker/images/json").json():
+            for tag in im.get("RepoTags") or []:
+                repo = tag.rsplit(":", 1)[0].lower()
+                if repo == image_base or repo.startswith(image_base + "-"):
+                    out.add(im["Id"])
+        return out
+
+    def delete_stack(self, stack_id, endpoint_id):
+        self._req("DELETE", f"/api/stacks/{stack_id}", params={"endpointId": endpoint_id}, ok=(200, 204, 404), timeout=300)
+
+    def delete_container(self, endpoint_id, cid):
+        self._req("DELETE", f"/api/endpoints/{endpoint_id}/docker/containers/{cid}", params={"force": "true", "v": "true"},
+                  ok=(204, 404))
+
+    def delete_volume(self, endpoint_id, name):
+        self._req("DELETE", f"/api/endpoints/{endpoint_id}/docker/volumes/{name}", ok=(204, 404))
+
+    def delete_image(self, endpoint_id, image_id):
+        self._req("DELETE", f"/api/endpoints/{endpoint_id}/docker/images/{image_id}", params={"force": "true"},
+                  ok=(200, 404))
+
     def docker_root(self, endpoint_id):
         """Docker-Datenordner des Servers (bei dir /docker) – Named Volumes liegen darunter in volumes/<name>/_data."""
         return self._req("GET", f"/api/endpoints/{endpoint_id}/docker/info").json().get("DockerRootDir", "")
@@ -306,6 +354,20 @@ class ProxyManager:
     def update_forward(self, host_id, forward_host, forward_port):
         self._req("PUT", f"/api/nginx/proxy-hosts/{host_id}",
                   json={"forward_host": forward_host, "forward_port": int(forward_port)})
+
+    def host(self, host_id):
+        r = self._req("GET", f"/api/nginx/proxy-hosts/{host_id}", ok=(200, 404))
+        return r.json() if r.status_code == 200 else None
+
+    def certificate(self, cert_id):
+        r = self._req("GET", f"/api/nginx/certificates/{cert_id}", ok=(200, 404))
+        return r.json() if r.status_code == 200 else None
+
+    def cert_in_use(self, cert_id):
+        return any(h.get("certificate_id") == cert_id for h in self._req("GET", "/api/nginx/proxy-hosts").json())
+
+    def delete_certificate(self, cert_id):
+        self._req("DELETE", f"/api/nginx/certificates/{cert_id}", ok=(200, 204, 404))
 
     def delete_host(self, host_id):
         self._req("DELETE", f"/api/nginx/proxy-hosts/{host_id}", ok=(200, 204, 404))

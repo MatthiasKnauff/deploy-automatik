@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ p.name }} löschen</h1>
+<form method="post" class="panel" style="max-width:680px">
+  {% if is_self %}
+  <p>Die Deploy-Automatik kann sich nicht selbst löschen. Hier lässt sich nur der Eintrag aus der Liste nehmen –
+  Repository, Stack und Daten bleiben bestehen.</p>
+  <p><button class="danger">Nur aus der Liste entfernen</button> <a href="/projekt/{{ p.id }}">Abbrechen</a></p>
+  {% else %}
+  <p style="margin-top:0">Was soll mit entfernt werden? Alles, was die App für <strong>{{ d.owner }}/{{ d.slug }}</strong> angelegt hat, ist vorausgewählt.</p>
+  {% for k, label in parts %}
+  <label class="check" style="margin:10px 0"><input type="checkbox" name="{{ k }}" value="1" checked> {{ label }}</label>
+  {% endfor %}
+  <div class="hint">
+    {% if d.test %}Test: {{ d.test.server_name }} · Stack {{ d.slug }}-test{% if d.test.volume_name %} · Volume {{ d.test.volume_name }}{% endif %}{% if d.test.domain %} · {{ d.test.domain }}{% endif %}<br>{% endif %}
+    Produktiv: {{ d.prod.server_name }} · Stack {{ d.slug }}-prod{% if d.prod.volume_name %} · Volume {{ d.prod.volume_name }}{% endif %}{% if d.prod.domain %} · {{ d.prod.domain }}{% endif %}<br>
+    Fremde Volumes, Images anderer Apps und Wildcard-Zertifikate bleiben unberührt.
+    Für Repository und GitHub-Images braucht das Token die Rechte <code>delete_repo</code> und <code>delete:packages</code>.
+  </div>
+  <label style="margin-top:16px">Zum Bestätigen <strong>{{ d.slug }}</strong> eintippen</label>
+  <input name="bestaetigung" autocomplete="off">
+  <div class="hint" style="color:var(--err)">Das lässt sich nicht rückgängig machen – auch die Daten in den Volumes sind danach weg.</div>
+  <p class="row"><button class="danger">Ausgewähltes löschen</button> <a href="/projekt/{{ p.id }}">Abbrechen</a></p>
+  <div class="hint">Nichts angehakt = nur aus der Liste entfernen, alles andere bleibt bestehen.</div>
+  {% endif %}
+</form>
+{% endblock %}

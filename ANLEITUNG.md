@@ -79,4 +79,7 @@ Klappt der Stack nicht, startet die alte Instanz automatisch wieder. Danach komm
 - **Release freigeben** → Pipeline baut `vX.Y.Z`, schreibt `deploy-prod` → Produktivserver.
 - Test und Produktiv haben getrennte Stacks, Container und Volumes.
 - Proxy-Hosts sind ganz normale Einträge (nichts unter „Erweitert“) und lassen sich im Proxy Manager bearbeiten.
-- „Aus Liste entfernen“ löscht nur den Eintrag in der App – Repository, Stacks und Proxy-Hosts bleiben.
+- „Löschen …“ auf der Projektseite entfernt alles, was die App angelegt hat: Stacks und Container, Volumes, Images auf den
+  Servern, Proxy-Hosts samt eigenem Zertifikat, Images auf GitHub und das Repository – einzeln abwählbar, mit Bestätigung.
+  Fremde Volumes, Images anderer Apps und Wildcard-Zertifikate bleiben unberührt. Das Token braucht dafür zusätzlich
+  `delete_repo` und `delete:packages`. Nichts angehakt = nur aus der Liste entfernen.

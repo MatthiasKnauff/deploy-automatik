@@ -59,9 +59,7 @@
 
 <div class="row">
 <a class="btn secondary" href="/projekt/{{ p.id }}/bearbeiten">Einstellungen bearbeiten</a>
-<form method="post" action="/projekt/{{ p.id }}/entfernen" onsubmit="return confirm('Nur aus der Liste entfernen? Repository, Stacks und Proxy-Hosts bleiben bestehen.')">
-  <button class="danger">Aus Liste entfernen</button>
-</form>
+<a class="btn danger" href="/projekt/{{ p.id }}/loeschen" style="border:1px solid #e7c3c0;background:#fff;color:var(--err)">Löschen …</a>
 </div>
 
 <script>

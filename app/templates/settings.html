@@ -29,8 +29,8 @@
   <h2>GitHub</h2>
   <label>Zugangstoken</label>
   <input type="password" name="github_token" placeholder="{{ '•••••••• gespeichert – leer lassen zum Behalten' if s.has_token else 'ghp_…' }}" autocomplete="off">
-  <div class="hint">Klassisches Token mit den Rechten <code>repo</code>, <code>workflow</code>, <code>write:packages</code>
-    (<a href="https://github.com/settings/tokens/new?scopes=repo,workflow,write:packages&description=Deploy-Automatik" target="_blank">hier anlegen</a>).</div>
+  <div class="hint">Klassisches Token mit den Rechten <code>repo</code>, <code>workflow</code>, <code>write:packages</code>, zum vollständigen Löschen auch <code>delete:packages</code> und <code>delete_repo</code>
+    (<a href="https://github.com/settings/tokens/new?scopes=repo,workflow,write:packages,delete:packages,delete_repo&description=Deploy-Automatik" target="_blank">hier anlegen</a>).</div>
   <label>Besitzer der Repositories</label>
   <input name="github_owner" value="{{ s.github_owner }}" placeholder="leer = dein Benutzer">
   <div class="hint">Dein Benutzername oder eine Organisation.</div>

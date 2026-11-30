@@ -496,6 +496,88 @@ def apply_settings(pid, changes, keys_changed):
     return True
 
 
+def purge(pid, was):
+    """Alles entfernen, was die App für ein Projekt angelegt hat. was: Menge aus
+    stacks, volumes, images, proxy, repo, packages. Gibt (alles_ok, Zeilen) zurück."""
+    c = Ctx(pid)
+    lines, ok = [], True
+
+    def schritt(text, fn):
+        nonlocal ok
+        try:
+            fn()
+            lines.append(("ok", text))
+        except Exception as ex:  # noqa: BLE001
+            ok = False
+            lines.append(("fehler", f"{text}: {ex}"))
+
+    image_base = f"ghcr.io/{c.owner}/{c.slug}".lower()
+    for which in _which(c):
+        label = "Test" if which == "test" else "Produktiv"
+        e, srv = c.env(which)
+        if not srv:
+            lines.append(("fehler", f"{label}: Server existiert nicht mehr – Reste dort von Hand löschen"))
+            ok = False
+            continue
+        pt, ep, name = c.portainer(srv), srv["endpoint_id"], _stack_name(c, which)
+        try:
+            containers, vols = pt.stack_leftovers(ep, name)
+        except Exception as ex:  # noqa: BLE001
+            containers, vols = [], set()
+            lines.append(("fehler", f"{label}: {srv['name']} nicht erreichbar ({ex})"))
+            ok = False
+        if e.get("volume_name"):
+            vols.add(e["volume_name"])
+        if "stacks" in was:
+            st_id = c.p.get(f"{which}_stack_id") or (pt.find_stack(name, ep) or {}).get("Id")
+            if st_id:
+                schritt(f"{label}: Stack {name} auf {srv['name']} gelöscht", lambda: pt.delete_stack(st_id, ep))
+            if containers:
+                schritt(f"{label}: {len(containers)} Container entfernt",
+                        lambda: [pt.delete_container(ep, x) for x in containers])
+        if "volumes" in was and vols:
+            schritt(f"{label}: Volumes {', '.join(sorted(vols))} gelöscht", lambda: [pt.delete_volume(ep, v) for v in vols])
+        if "images" in was:
+            def images():
+                ids = pt.images_of_repo(ep, image_base)
+                for i in ids:
+                    pt.delete_image(ep, i)
+                return ids
+            schritt(f"{label}: Images {image_base}… auf {srv['name']} gelöscht", images)
+        if "proxy" in was and c.p.get(f"{which}_proxy_id"):
+            def proxy():
+                npm = c.npm()
+                host = npm.host(c.p[f"{which}_proxy_id"])
+                if not host:
+                    return
+                npm.delete_host(host["id"])
+                cert_id = host.get("certificate_id")
+                # nur ein Zertifikat genau für diese Domain löschen – Wildcard- und gemeinsam genutzte bleiben
+                cert = npm.certificate(cert_id) if isinstance(cert_id, int) and cert_id > 0 else None
+                if cert and sorted(cert.get("domain_names", [])) == sorted(host.get("domain_names", [])) \
+                        and not npm.cert_in_use(cert_id):
+                    npm.delete_certificate(cert_id)
+            schritt(f"{label}: Proxy-Host {c.p.get(f'{which}_proxy_domain') or e.get('domain')} samt eigenem Zertifikat gelöscht", proxy)
+    org = None
+    if "packages" in was:
+        def packages():
+            nonlocal org
+            org = c.gh.is_org(c.owner)
+            for name in c.gh.packages_of_repo(c.owner, c.slug, org):
+                c.gh.delete_package(c.owner, name, org)
+        schritt(f"GitHub: Images (ghcr.io/{c.owner}/{c.slug}…) gelöscht", packages)
+    if "repo" in was and c.p.get("repo_created"):
+        schritt(f"GitHub: Repository {c.owner}/{c.slug} gelöscht", lambda: c.gh.delete_repo(c.owner, c.slug))
+    if c.p.get("upload"):
+        try:
+            os.remove(c.p["upload"])
+        except OSError:
+            pass
+    for st, text in lines:
+        c.log(("✓ " if st == "ok" else "✗ ") + text)
+    return ok, lines
+
+
 def resume():
     """Beim Start: Schritte, die beim letzten Beenden mitten im Lauf waren, fortsetzen.
     Läuft vor dem ersten Aufruf der Oberfläche, damit nichts mit neu gestarteten Läufen kollidiert."""
