@@ -293,6 +293,75 @@ SELF_COMPOSE = "\n".join([
     "",
 ] + VOLUME_BLOCK) + "\n"
 
+# Die Deploy-Automatik selbst läuft nur einmal: push = Prüfbuild, Freigabe = Ausrollen
+SELF_WORKFLOW = r"""name: Build und Bereitstellung
+
+# Die Deploy-Automatik läuft nur einmal (kein Testserver):
+# push auf main      -> nur Prüfbuild (Image wird gebaut, aber nirgends hochgeladen oder ausgerollt)
+# Release freigeben  -> Image mit Versionsnummer bauen, die laufende Instanz bekommt es (Zweig deploy-prod)
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: deploy-${{ github.event_name == 'release' && 'prod' || 'pruefung' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ziel und Version bestimmen
+        id: meta
+        run: bash .github/scripts/meta.sh
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: github.event_name == 'release'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: ${{ github.event_name == 'release' && 'Image bauen und hochladen' || 'Prüfbuild' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name == 'release' }}
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.meta.outputs.tag }}
+            ${{ env.IMAGE }}:${{ steps.meta.outputs.kanal }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Laufende Instanz aktualisieren (Portainer holt sich das automatisch)
+        if: github.event_name == 'release'
+        run: bash .github/scripts/deploy-branch.sh prod "${{ env.IMAGE }}:${{ steps.meta.outputs.tag }}"
+
+      - name: Zusammenfassung
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            echo "### Freigegeben: ${{ steps.meta.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"
+            echo "Image: \`${{ env.IMAGE }}:${{ steps.meta.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Prüfbuild grün – wird mit der Freigabe ${{ steps.meta.outputs.version }} ausgerollt" >> "$GITHUB_STEP_SUMMARY"
+          fi
+"""
+
 SELF_FILES = ("app/", "Dockerfile", "requirements.txt", "docker-compose.yml", "ANLEITUNG.md", ".dockerignore")
 
 
@@ -319,7 +388,7 @@ def generate_self(source_dir):
             with open(full, encoding="utf-8") as fh:
                 files[entry] = fh.read()
     files.update({
-        ".github/workflows/deploy.yml": WORKFLOW,
+        ".github/workflows/deploy.yml": SELF_WORKFLOW,
         ".github/scripts/meta.sh": META_SH,
         ".github/scripts/deploy-branch.sh": DEPLOY_BRANCH_SH,
         "deploy/compose.template.yml": SELF_COMPOSE,
