@@ -603,13 +603,14 @@ def set_access(pid, which_list, anmeldename, kennwort):
                     continue
                 normal = _stack_env(e)
                 name = _stack_name(c, which)
+                seit = int(time.time()) - 5   # nur Zeilen ab diesem Neustart – ältere Notfallzugang-Meldungen zählen nicht
                 try:
                     _redeploy(c, which, {**normal, "NOTFALL_ANMELDENAME": anmeldename, "NOTFALL_KENNWORT": kennwort})
                     c.log(f"{label}: App startet mit dem Notfallzugang für „{anmeldename or 'die Administrator:in'}“ …")
                     meldung, bis = "", time.time() + NOTFALL_WARTEN
                     while time.time() < bis and not meldung:
                         time.sleep(5)
-                        zeilen = [z for z in pt.project_logs(srv["endpoint_id"], name).splitlines() if "Notfallzugang" in z]
+                        zeilen = [z for z in pt.project_logs(srv["endpoint_id"], name, since=seit).splitlines() if "Notfallzugang" in z]
                         meldung = zeilen[-1].strip() if zeilen else ""
                 finally:
                     # immer wieder ohne die beiden Werte starten – auch wenn etwas schiefging
