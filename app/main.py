@@ -85,7 +85,39 @@ def index():
         st = db.steps(p["id"])
         items.append({**p, "steps": st, "state": _state(p["id"], st)})
     ready = bool(db.get_setting("github_token")) and len(db.servers()) > 0
-    return render_template("index.html", projects=items, ready=ready)
+    groups = {}
+    for p in sorted(items, key=lambda x: x["name"].lower()):
+        groups.setdefault((p["data"].get("ordner") or "").strip(), []).append(p)
+    ordner = sorted([k for k in groups if k], key=str.lower)
+    return render_template("index.html", projects=items, ready=ready, groups=groups, ordner=ordner,
+                           alle_ordner=_alle_ordner())
+
+
+def _alle_ordner():
+    return sorted({(p["data"].get("ordner") or "").strip() for p in db.projects()} - {""}, key=str.lower)
+
+
+@app.post("/projekt/<int:pid>/ordner")
+@login_required
+def project_folder(pid):
+    if not db.project(pid):
+        return jsonify(ok=False), 404
+    name = (request.form.get("ordner") or (request.get_json(silent=True) or {}).get("ordner") or "").strip()[:60]
+    db.update_project_data(pid, ordner=name)
+    if request.is_json:
+        return jsonify(ok=True)
+    return redirect(request.referrer or url_for("project", pid=pid))
+
+
+@app.post("/ordner/umbenennen")
+@login_required
+def folder_rename():
+    alt, neu = request.form.get("alt", "").strip(), request.form.get("neu", "").strip()[:60]
+    if alt:
+        for p in db.projects():
+            if (p["data"].get("ordner") or "").strip() == alt:
+                db.update_project_data(p["id"], ordner=neu)
+    return redirect("/")
 
 
 def _state(pid, steps):
@@ -219,12 +251,12 @@ def new_project():
         if errors:
             for e in errors:
                 flash(e, "fehler")
-            return render_template("new.html", servers=servers, owner=owner, f=f, std=runner.std_user())
+            return render_template("new.html", servers=servers, owner=owner, f=f, std=runner.std_user(), alle_ordner=_alle_ordner())
         data = {
             "name": name, "slug": slug, "owner": owner, "description": f.get("description", "").strip(),
             "private": f.get("visibility") == "private", "template": f.get("template", "python"),
             "container_port": cport, "volume_path": volume, "test": envs["test"], "prod": envs["prod"],
-            "upload": upload_path, "eigene_compose": eigene_compose,
+            "upload": upload_path, "ordner": f.get("ordner", "").strip()[:60], "eigene_compose": eigene_compose,
         }
         pid = db.create_project(name, slug, data, runner.STEPS)
         db.add_log(pid, f"Projekt angelegt: {owner}/{slug}")
@@ -232,7 +264,7 @@ def new_project():
             db.add_log(pid, "ZIP: " + ", ".join(notes))
         runner.start(pid)
         return redirect(url_for("project", pid=pid))
-    return render_template("new.html", servers=servers, owner=owner, f=f, std=runner.std_user())
+    return render_template("new.html", servers=servers, owner=owner, f=f, std=runner.std_user(), alle_ordner=_alle_ordner())
 
 
 # ------------------------------------------------------------------ Projekt
@@ -244,7 +276,7 @@ def project(pid):
         return redirect("/")
     steps = db.steps(pid)
     links = _links(p)
-    return render_template("project.html", p=p, d=p["data"], steps=steps, log=db.logs(pid),
+    return render_template("project.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), alle_ordner=_alle_ordner(),
                            state=_state(pid, steps), links=links)
 
 
@@ -501,9 +533,9 @@ def adopt():
         if errors:
             for e in errors:
                 flash(e, "fehler")
-            return render_template("adopt.html", servers=servers, owner=owner, f=f)
+            return render_template("adopt.html", servers=servers, owner=owner, f=f, alle_ordner=_alle_ordner())
         o, slug = gh_repo["full_name"].split("/", 1)
-        data.update({"kind": "adopted", "name": name, "slug": slug, "owner": o, "description": gh_repo.get("description") or "",
+        data.update({"ordner": f.get("ordner", "").strip()[:60], "kind": "adopted", "name": name, "slug": slug, "owner": o, "description": gh_repo.get("description") or "",
                      "private": bool(gh_repo.get("private")), "template": "vorhanden", "container_port": None,
                      "volume_path": "", "test": data.get("test"), "prod": data.get("prod"), "repo_created": True,
                      "repo_url": gh_repo["html_url"], "clone_url": gh_repo["clone_url"], "files_commit": "vorhanden"})
@@ -516,7 +548,7 @@ def adopt():
             if data.get(w) and not data[w]["host_port"]:
                 db.add_log(pid, f"Hinweis: für {data[w]['stack_name']} wurde kein veröffentlichter Port gefunden")
         return redirect(url_for("project", pid=pid))
-    return render_template("adopt.html", servers=servers, owner=owner, f=f)
+    return render_template("adopt.html", servers=servers, owner=owner, f=f, alle_ordner=_alle_ordner())
 
 
 @app.route("/projekt/<int:pid>/umziehen", methods=["GET", "POST"])

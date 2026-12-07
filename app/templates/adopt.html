@@ -11,6 +11,9 @@
 <div class="panel" style="max-width:720px">
   <label>Name</label>
   <input name="name" value="{{ f.get('name','') }}" placeholder="z. B. Bauportal (alt)" required>
+      <label>Ordner (optional)</label>
+      <input name="ordner" list="ordnerliste" value="{{ f.get('ordner','') }}" placeholder="Ohne Ordner">
+      <datalist id="ordnerliste">{% for o in alle_ordner %}<option value="{{ o }}">{% endfor %}</datalist>
   <label>GitHub-Repository</label>
   <input name="repo" value="{{ f.get('repo','') }}" placeholder="{{ owner }}/bauplattform" required>
 </div>

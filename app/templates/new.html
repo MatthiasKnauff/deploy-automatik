@@ -14,6 +14,9 @@
       <label>Repository</label>
       <div class="row" style="flex-wrap:nowrap"><span class="muted">{{ owner }}/</span><input name="slug" id="slug" value="{{ f.get('slug','') }}" placeholder="maengelliste"></div>
       <div class="hint">Nur Kleinbuchstaben, Zahlen und Bindestriche. Wird auch für Stacks und Container verwendet.</div>
+      <label>Ordner (optional)</label>
+      <input name="ordner" list="ordnerliste" value="{{ f.get('ordner','') }}" placeholder="Ohne Ordner">
+      <datalist id="ordnerliste">{% for o in alle_ordner %}<option value="{{ o }}">{% endfor %}</datalist>
       <label>Beschreibung</label>
       <input name="description" value="{{ f.get('description','') }}">
     </div>
