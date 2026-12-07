@@ -34,6 +34,12 @@
   {% endif %}{% endfor %}
 </div>
 
+{% if build %}
+<p class="small" style="margin:-8px 0 14px">Letzter Build:
+  <a class="build {{ build.status }}" href="{{ build.url }}" target="_blank" rel="noopener">{{ build.art }} {{ {'grün': '✓ grün', 'rot': '✗ rot', 'läuft': '◐ läuft'}[build.status] }}</a>
+  <span class="muted">· {{ build.titel }}{% if build.sha %} ({{ build.sha }}){% endif %} · <span data-zeit="{{ build.wann }}"></span></span></p>
+<script>document.querySelectorAll('[data-zeit]').forEach(e => { const d = new Date(e.dataset.zeit); if (!isNaN(d)) e.textContent = d.toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'}); });</script>
+{% endif %}
 {% if links.release %}
 <div class="panel row">
   <div>

@@ -288,6 +288,13 @@ class Portainer:
         vols = self._req("GET", f"{base}/volumes", params={"filters": flt}).json().get("Volumes") or []
         return [c["Id"] for c in cs], {v["Name"] for v in vols}
 
+    def stack_mounts(self, endpoint_id, project):
+        """Alle benannten Volumes, die die Container des Stacks einhängen – auch „external“ angelegte.
+        Nur für den Umzug (kopieren); beim Löschen zählen nur die eigenen (Label) – fremde bleiben."""
+        flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
+        cs = self._req("GET", f"/api/endpoints/{endpoint_id}/docker/containers/json", params={"all": 1, "filters": flt}).json()
+        return {m["Name"] for c in cs for m in c.get("Mounts", []) if m.get("Type") == "volume" and m.get("Name")}
+
     def images_of_repo(self, endpoint_id, image_base):
         """Images ghcr.io/<owner>/<repo>[-name]:<tag> – Tags sind bei uns vX.Y.Z, test-…, test, latest."""
         out = set()

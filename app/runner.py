@@ -1,6 +1,7 @@
 """Arbeitet die Einrichtungsschritte eines Projekts der Reihe nach ab."""
 import json
 import os
+import re
 import threading
 import time
 import traceback
@@ -749,9 +750,12 @@ def _move(pid, which, target_sid, port, remove_old):
         src_stack = c.p.get(f"{which}_stack_id") or (ps.find_stack(name, es) or {}).get("Id")
         if not src_stack:
             raise ApiError(f"Stack {name} auf {src['name']} nicht gefunden.")
-        _, vols = ps.stack_leftovers(es, name)
+        _, own_vols = ps.stack_leftovers(es, name)
         if e.get("volume_name"):
-            vols.add(e["volume_name"])
+            own_vols.add(e["volume_name"])
+        # kopiert werden auch Volumes, die die App als „external“ oder unter anderem Namen nutzt (anonyme nicht);
+        # beim Aufräumen danach aber nur die eigenen – mitbenutzte bleiben am alten Ort unangetastet
+        vols = own_vols | {v for v in ps.stack_mounts(es, name) if not re.fullmatch(r"[0-9a-f]{64}", v)}
         infos = {v: ps.volume(es, v) for v in sorted(vols)}
         infos = {v: i for v, i in infos.items() if i}
         for v in infos:
@@ -841,7 +845,8 @@ def _move(pid, which, target_sid, port, remove_old):
             try:
                 ps.delete_stack(src_stack, es)
                 for v in infos:
-                    ps.delete_volume(es, v)
+                    if v in own_vols:
+                        ps.delete_volume(es, v)
                 other = [w for w in _which(c) if w != which and c.p[w]["server_id"] == src["id"]]
                 if not other:  # läuft das andere Ziel noch dort, braucht es die Images weiter
                     for i in ps.images_of_repo(es, f"ghcr.io/{c.owner}/{c.slug}".lower()):

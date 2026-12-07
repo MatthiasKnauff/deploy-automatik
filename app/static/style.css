@@ -112,3 +112,7 @@ details.ordner.ziel { outline: 2px dashed var(--accent); outline-offset: -4px; b
 .projekttabelle { table-layout: fixed; }
 .umbenennen { opacity: 0; transition: opacity .15s; }
 details.ordner > summary:hover .umbenennen, .umbenennen:focus-within { opacity: 1; }
+.build { font-size: 12.5px; font-weight: 550; white-space: nowrap; }
+.build.grün { color: var(--ok); }
+.build.rot { color: var(--err); }
+.build.läuft { color: var(--wait); }

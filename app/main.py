@@ -2,6 +2,7 @@
 import os
 import re
 import secrets
+import threading
 import time
 from functools import wraps
 
@@ -85,12 +86,45 @@ def index():
         st = db.steps(p["id"])
         items.append({**p, "steps": st, "state": _state(p["id"], st)})
     ready = bool(db.get_setting("github_token")) and len(db.servers()) > 0
+    if ready and items:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as ex:
+            builds = list(ex.map(lambda p: _letzter_build(p["data"]["owner"], p["data"]["slug"]), items))
+        for p, b in zip(items, builds):
+            p["build"] = b
     groups = {}
     for p in sorted(items, key=lambda x: x["name"].lower()):
         groups.setdefault((p["data"].get("ordner") or "").strip(), []).append(p)
     ordner = sorted([k for k in groups if k], key=str.lower)
     return render_template("index.html", projects=items, ready=ready, groups=groups, ordner=ordner,
                            alle_ordner=_alle_ordner())
+
+
+_RUNS, _RUNS_LOCK = {}, threading.Lock()
+
+
+def _letzter_build(owner, slug):
+    """Letzter Lauf der Pipeline (60 s zwischengespeichert) – für Liste und Projektseite."""
+    key = (owner, slug)
+    with _RUNS_LOCK:
+        hit = _RUNS.get(key)
+        if hit and time.time() - hit[0] < 60:
+            return hit[1]
+    info = None
+    try:
+        runs = GitHub(db.get_setting("github_token")).runs(owner, slug, per_page=1)
+        if runs:
+            r = runs[0]
+            ok = r["status"] == "completed" and r["conclusion"] == "success"
+            info = {"status": "läuft" if r["status"] != "completed" else ("grün" if ok else "rot"),
+                    "url": r["html_url"], "wann": r.get("updated_at") or r.get("created_at"),
+                    "art": "Freigabe" if r.get("event") == "release" else "Push",
+                    "titel": (r.get("display_title") or "")[:80], "sha": (r.get("head_sha") or "")[:7]}
+    except Exception:  # noqa: BLE001
+        info = None
+    with _RUNS_LOCK:
+        _RUNS[key] = (time.time(), info)
+    return info
 
 
 def _alle_ordner():
@@ -277,6 +311,7 @@ def project(pid):
     steps = db.steps(pid)
     links = _links(p)
     return render_template("project.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), alle_ordner=_alle_ordner(),
+                           build=_letzter_build(p["data"]["owner"], p["data"]["slug"]),
                            state=_state(pid, steps), links=links)
 
 
