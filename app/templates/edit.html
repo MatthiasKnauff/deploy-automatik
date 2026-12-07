@@ -29,8 +29,21 @@
     <input name="{{ w }}_port" value="{{ f.get(w ~ '_port', e.host_port) }}" inputmode="numeric" {{ 'readonly title="steht in der Compose-Datei der App"' | safe if e.adopted }}>
     {% if e.adopted %}<div class="hint">Übernommene App: der Port steht in ihrer Compose-Datei.</div>{% endif %}
     {% endif %}
+    {% if e.adopted and not is_self %}
+    {% set cur = (d[w ~ '_proxy_npm'] ~ ':' ~ d[w ~ '_proxy_id']) if d[w ~ '_proxy_id'] else '' %}
+    <label>Proxy-Host</label>
+    <select name="{{ w }}_proxy">
+      <option value="">– keiner –</option>
+      {% for h in hosts %}{% set passt = h.ziel_port in (e.ports or []) %}
+      <option value="{{ h.key }}" {{ 'selected' if f.get(w ~ '_proxy', cur) == h.key }}>{{ h.domain }} → {{ h.ziel_host }}:{{ h.ziel_port }} · {{ h.npm_name }}{{ ' ✓' if passt }}</option>
+      {% endfor %}
+    </select>
+    <div class="hint">Übernommene App: vorhandenen Proxy-Host zuordnen (✓ = zeigt auf einen Port dieses Stacks). Die Automatik legt dafür nichts an und löscht nichts.</div>
+    <input type="hidden" name="{{ w }}_domain" value="{{ e.domain or '' }}">
+    {% else %}
     <label>Domain</label>
     <input name="{{ w }}_domain" value="{{ f.get(w ~ '_domain', e.domain or '') }}" placeholder="{{ 'zuhause-test.knauff.info' if w == 'test' else 'zuhause.knauff.info' }}">
+    {% endif %}
     {% set poll = (e.poll if e.poll is defined else 1) %}
     {% if e.stack_type != 'file' %}
     <label>Automatisch aktualisieren</label>

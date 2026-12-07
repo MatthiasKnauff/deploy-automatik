@@ -112,7 +112,10 @@ def _letzter_build(owner, slug):
             return hit[1]
     info = None
     try:
-        runs = GitHub(db.get_setting("github_token")).runs(owner, slug, per_page=1)
+        runs = GitHub(db.get_setting("github_token")).runs(owner, slug, per_page=10)
+        # mehrere Pipelines (z. B. Build und Windows-App): die, die beim letzten Push lief
+        haupt = next((x["name"] for x in runs if x.get("event") == "push"), None)
+        runs = [x for x in runs if x["name"] == haupt] or runs
         if runs:
             r = runs[0]
             ok = r["status"] == "completed" and r["conclusion"] == "success"
@@ -370,8 +373,10 @@ def project_edit(pid):
         f = request.form
         if runner.is_running(pid):
             flash("Die Einrichtung läuft gerade – bitte kurz warten.", "fehler")
-            return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f, std=runner.std_user())
+            return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f, std=runner.std_user(), hosts=hosts)
         errors, changes, new = [], {}, {}
+        hosts = _proxy_hosts()[0] if any(d[w].get("adopted") for w in envs) else []
+        link = {}
         keys_before = set().union(*[set(d[w].get("env") or {}) for w in envs])
         for w in envs:
             label = "Test" if w == "test" else "Produktiv"
@@ -397,6 +402,15 @@ def project_edit(pid):
             except ValueError as ex:
                 errors.append(f"{label}: {ex}")
                 poll = old_poll
+            if e.get("adopted") and not is_self:
+                dom = e.get("domain") or ""   # übernommene App: Proxy-Host nur zuordnen, nie anlegen oder löschen
+                wahl, bisher = f.get(f"{w}_proxy", ""), (f"{d.get(f'{w}_proxy_npm')}:{d.get(f'{w}_proxy_id')}" if d.get(f"{w}_proxy_id") else "")
+                if wahl != bisher:
+                    h = next((x for x in hosts if x["key"] == wahl), None) if wahl else None
+                    if wahl and not h:
+                        errors.append(f"{label}: Proxy-Host nicht gefunden.")
+                    else:
+                        link[w] = h
             su = f.get("std_user") == "1"
             ch = {"domain": dom != (e.get("domain") or ""), "port": port != int(e["host_port"]),
                   "env": env != (e.get("env") or {}), "poll": poll != old_poll, "user": su != bool(e.get("std_user"))}
@@ -419,9 +433,20 @@ def project_edit(pid):
         if errors:
             for e in errors:
                 flash(e, "fehler")
-            return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f, std=runner.std_user())
+            return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f, std=runner.std_user(), hosts=hosts)
         private = (f.get("visibility") == "private") if f.get("visibility") else bool(d.get("private"))
         vis_changed = private != bool(d.get("private"))
+        for w, h in link.items():
+            label = "Test" if w == "test" else "Produktiv"
+            new[w]["domain"] = h["domain"] if h else ""
+            if h and h["ziel_port"]:
+                new[w]["host_port"] = h["ziel_port"]
+            db.update_project_data(pid, **{w: new[w], f"{w}_proxy_id": h["id"] if h else None,
+                                          f"{w}_proxy_domain": h["domain"] if h else None, f"{w}_proxy_npm": h["npm_id"] if h else None})
+            db.add_log(pid, f"{label}: Proxy-Host " + (f"{h['domain']} ({h['npm_name']}, → {h['ziel_host']}:{h['ziel_port']}) zugeordnet" if h else "nicht mehr zugeordnet (im Proxy Manager bleibt er)"))
+        if link and not changes and not vis_changed:
+            flash("Proxy-Host zugeordnet.", "ok")
+            return redirect(url_for("project", pid=pid))
         if not changes and not vis_changed:
             flash("Nichts geändert.", "ok")
             return redirect(url_for("project", pid=pid))
@@ -436,7 +461,10 @@ def project_edit(pid):
             db.add_log(pid, f"{label}: geändert – {', '.join(was)}")
         runner.apply_settings(pid, changes, keys_after != keys_before, private if vis_changed else None)
         return redirect(url_for("project", pid=pid))
-    return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f={}, std=runner.std_user())
+    hosts, hfehler = _proxy_hosts() if any(d[w].get("adopted") for w in envs) else ([], [])
+    for x in hfehler:
+        flash(f"Proxy Manager {x}", "fehler")
+    return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f={}, std=runner.std_user(), hosts=hosts)
 
 
 @app.route("/projekt/<int:pid>/zugang", methods=["GET", "POST"])
@@ -497,6 +525,26 @@ def api_stacks():
         return jsonify(ok=False, error=str(e))
 
 
+def _hostnamen(srv):
+    return {(srv.get("host") or "").lower(), (srv.get("name") or "").lower()} - {""}
+
+
+def _proxy_hosts():
+    """Alle Proxy-Hosts aller eingetragenen Proxy Manager – zum Zuordnen bei übernommenen Apps."""
+    out, fehler = [], []
+    for px in db.proxies():
+        try:
+            for h in ProxyManager(px["url"], px["email"], px["password"])._req("GET", "/api/nginx/proxy-hosts").json():
+                if not h.get("domain_names"):
+                    continue
+                out.append({"key": f"{px['id']}:{h['id']}", "npm_id": px["id"], "npm_name": px["name"], "id": h["id"],
+                            "domain": h["domain_names"][0], "ziel_host": str(h.get("forward_host") or ""),
+                            "ziel_port": int(h.get("forward_port") or 0)})
+        except Exception as ex:  # noqa: BLE001
+            fehler.append(f"{px['name']}: {ex}")
+    return sorted(out, key=lambda h: h["domain"]), fehler
+
+
 def _adopt_env(srv, stack_id):
     """Liest einen vorhandenen Portainer-Stack aus: Art, Zweig, Compose-Datei, Umgebung, Port, Abfrage, Proxy-Host."""
     pt = Portainer(srv["url"], srv["api_key"], srv["verify_tls"])
@@ -514,16 +562,12 @@ def _adopt_env(srv, stack_id):
          "ref": git.get("ReferenceName", ""), "compose_file": git.get("ConfigFilePath") or st.get("EntryPoint") or "",
          "repo_url": git.get("URL", "")}
     proxy_id = proxy_npm = None
-    px = db.proxy_for_server(srv)
-    if px and ports:
-        try:
-            for h in ProxyManager(px["url"], px["email"], px["password"])._req("GET", "/api/nginx/proxy-hosts").json():
-                if h.get("forward_host") == srv["host"] and int(h.get("forward_port", 0)) in ports:
-                    e["domain"], proxy_id, proxy_npm = h["domain_names"][0], h["id"], px["id"]
-                    e["host_port"] = int(h["forward_port"])
-                    break
-        except Exception:  # noqa: BLE001
-            pass
+    if ports:
+        for h in _proxy_hosts()[0]:
+            if h["ziel_host"].lower() in _hostnamen(srv) and h["ziel_port"] in ports:
+                e["domain"], proxy_id, proxy_npm = h["domain"], h["id"], h["npm_id"]
+                e["host_port"] = h["ziel_port"]
+                break
     return e, st["Id"], proxy_id, proxy_npm
 
 
