@@ -144,3 +144,22 @@ button.klein, .btn.klein { padding: 3px 10px; font-size: 13px; }
 .zg-mehr[open] { display: block; margin-top: 6px; }
 .zg-mehr form { margin-top: 6px; display: grid; gap: 6px; }
 .rot { color: var(--err); }
+.kd-rahmen { margin-top: 14px; }
+.kd { width: 100%; height: auto; display: block; }
+.kd-gitter { stroke: #e6e6e0; stroke-width: 1; }
+.kd-t { font-size: 11px; fill: #6b6b66; }
+.kd-rot { fill: var(--err); }
+.kd-ist { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.kd-vor { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; opacity: .7; }
+.kd-punkt { fill: var(--accent); }
+.kd-deckel { stroke: var(--err); stroke-width: 1.5; stroke-dasharray: 2 3; }
+.kd-sperre { stroke: var(--err); stroke-width: 1.5; }
+.kd-legende { margin-top: 4px; }
+.kd-l { display: inline-block; width: 18px; height: 0; border-top: 2.5px solid var(--accent); vertical-align: middle; margin: 0 4px 0 10px; }
+.kd-l:first-child { margin-left: 0; }
+.kd-l-vor { border-top-style: dashed; opacity: .7; }
+.kd-l-deckel { border-top: 2px dotted var(--err); }
+.kd-tabelle { margin-top: 10px; }
+.kd-tabelle table { width: 100%; max-width: 620px; }
+.kd-tabelle tr.kd-vor td { color: #8a8a84; }
+.kd-tabelle tr.kd-monat td { border-top: 1px solid #e2e2dc; }

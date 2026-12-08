@@ -10,6 +10,7 @@ from flask import Flask, flash, jsonify, redirect, render_template, request, ses
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db, runner
+from . import kosten as kostenrechnung
 from .clients import ApiError, GitHub, Portainer, ProxyManager, next_version
 from .generator import TEMPLATES, read_zip
 from .version import APP_VERSION
@@ -95,13 +96,13 @@ def index():
     bueros = sorted([p for p in items if p["data"].get("kind") == "buero"], key=lambda x: x["name"].lower())
     server_p = sorted([p for p in items if p["data"].get("kind") == "server"], key=lambda x: x["name"].lower())
     for p in server_p:
-        p["kosten"] = buero.kosten(p["data"])
+        p["kosten"] = kostenrechnung.bisher(p["data"])
     items = [p for p in items if p["data"].get("kind") not in ("buero", "server")]
     groups = {}
     for p in sorted(items, key=lambda x: x["name"].lower()):
         groups.setdefault((p["data"].get("ordner") or "").strip(), []).append(p)
     ordner = sorted([k for k in groups if k], key=str.lower)
-    return render_template("index.html", projects=items, ready=ready, groups=groups, ordner=ordner,
+    return render_template("index.html", alle_monate=kostenrechnung.je_monat_alle(server_p), projects=items, ready=ready, groups=groups, ordner=ordner,
                            alle_ordner=_alle_ordner(), bueros=bueros, server_p=server_p)
 
 
@@ -326,7 +327,7 @@ def project(pid):
     steps = db.steps(pid)
     if p["data"].get("kind") == "server":
         return render_template("server_projekt.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), anbieter_links=_zg_links(p["data"]),
-                               state=_state(pid, steps), kosten=buero.kosten(p["data"]), geheim=buero.geheim(pid), now=time.time(),
+                               state=_state(pid, steps), kosten=kostenrechnung.bisher(p["data"]), kd=kostenrechnung.diagramm(p["data"]), kd_svg=kostenrechnung.svg(kostenrechnung.diagramm(p["data"])), geheim=buero.geheim(pid), now=time.time(),
                                ich_ip=_buero_client_ip())
     links = _links(p)
     return render_template("project.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), alle_ordner=_alle_ordner(),

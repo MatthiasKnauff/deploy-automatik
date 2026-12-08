@@ -31,10 +31,31 @@
 <div class="panel">
   <h2>Kosten und Kostensperre</h2>
   <div class="row">
-    <div><strong style="font-size:20px">{{ '%.2f'|format(d.kosten_ende if d.geloescht else kosten) }} €</strong> <span class="muted small">bisher, brutto</span>
+    <div><strong style="font-size:20px">{{ '%.2f'|format(kosten) }} €</strong> <span class="muted small">bisher, brutto</span>
       {% if d.deckel %}<div class="balken" style="width:220px"><span style="width:{{ [100, (kosten / d.deckel * 100)|round]|min }}%"></span></div>{% endif %}</div>
-    <div class="muted small">{{ d.typ }} · {{ d.ort }} · {{ '%.4f'|format(d.stunde) }} € je Stunde ({{ '%.2f'|format(d.monat) }} € im Monat)</div>
+    <div class="muted small">{{ d.typ }} · {{ d.ort }} · {{ '%.4f'|format(d.stunde) }} € je Stunde, höchstens {{ '%.2f'|format(d.monat) }} € im Monat{% if d.anbieter == 'hetzner' %} · dazu IPv4 (höchstens 0,60 € im Monat){% endif %}</div>
   </div>
+  {% if kd_svg %}
+  <div class="kd-rahmen">{{ kd_svg | safe }}</div>
+  <div class="small muted kd-legende"><span class="kd-l kd-l-ist"></span>bisher <span class="kd-l kd-l-vor"></span>Vorschau
+    {% if kd.deckel %}<span class="kd-l kd-l-deckel"></span>Kostendeckel{% endif %}
+    {% if kd.sperre %} · <strong class="rot">Sperre greift am {{ kd.sperre.strftime('%d.%m.%Y') }}</strong> ({{ kd.grund }}) – dann wird der Server gelöscht{% elif not d.geloescht %} · ohne Kostensperre: Vorschau 60 Tage{% endif %}</div>
+  <details class="kd-tabelle"><summary>Kosten je Tag und Monat</summary>
+    <p class="small muted" style="margin:6px 0">Tage bis heute (der laufende Tag bis zur letzten angefangenen Stunde), Monate mit Vorschau bis zur Sperre.</p>
+    <table>
+      <tr><th>Monat / Tag</th><th style="text-align:right">Stunden</th><th style="text-align:right">Kosten brutto</th><th style="text-align:right">Summe</th></tr>
+      {% for m in kd.monate %}
+      <tr class="kd-monat {{ 'kd-vor' if m.vorschau }}"><td><strong>{{ '%02d' % m.monat[1] }}/{{ m.monat[0] }}</strong>{% if m.vorschau %} <span class="muted small">mit Vorschau</span>{% endif %}</td>
+        <td style="text-align:right">{{ m.stunden }}</td><td style="text-align:right"><strong>{{ '%.2f'|format(m.betrag) }} €</strong></td><td></td></tr>
+        {% for x in kd.ist if (x.tag.year, x.tag.month) == m.monat %}
+        <tr><td style="padding-left:20px">{{ x.tag.strftime('%d.%m.') }}</td>
+          <td style="text-align:right">{{ x.stunden }}</td><td style="text-align:right">{{ '%.2f'|format(x.betrag) }} €</td><td style="text-align:right">{{ '%.2f'|format(x.summe) }} €</td></tr>
+        {% endfor %}
+      {% endfor %}
+    </table>
+    <div class="hint">Gerechnet wie die Anbieter abrechnen: angefangene Stunden × Stundenpreis, je Kalendermonat höchstens der Monatspreis. Die Rechnung des Anbieters kann um Cent abweichen.</div>
+  </details>
+  {% endif %}
   {% if not d.geloescht %}
   <form method="post" action="/projekt/{{ p.id }}/kostensperre" class="row" style="margin-top:12px;align-items:end">
     <div><label for="deckel">Kostendeckel (€)</label><input id="deckel" name="deckel" value="{{ d.deckel or '' }}" style="width:140px"></div>

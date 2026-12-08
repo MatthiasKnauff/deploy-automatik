@@ -56,11 +56,23 @@
     {% for p in server_p %}{% set d = p.data %}
     <tr><td><a href="/projekt/{{ p.id }}"><strong>{{ p.name }}</strong></a>{% if d.typ %}<br><span class="muted small">{{ d.typ }} · {{ d.ort }}</span>{% endif %}</td>
       <td class="small">{{ {'hetzner': 'Hetzner Cloud', 'do': 'DigitalOcean'}.get(d.anbieter, 'eigener Server') }}{% if d.ip %}<br><span class="muted">{{ d.ip }}</span>{% endif %}</td>
-      <td class="small">{% if d.anbieter != 'eigen' %}{{ '%.2f'|format(d.kosten_ende if d.geloescht else p.kosten) }} €{% if d.deckel %}<div class="balken"><span style="width:{{ [100, (p.kosten / d.deckel * 100)|round]|min }}%"></span></div>{% endif %}{% else %}–{% endif %}</td>
+      <td class="small">{% if d.anbieter != 'eigen' %}{{ '%.2f'|format(p.kosten) }} €{% if d.deckel %}<div class="balken"><span style="width:{{ [100, (p.kosten / d.deckel * 100)|round]|min }}%"></span></div>{% endif %}{% else %}–{% endif %}</td>
       <td class="small">{% if d.geloescht %}gelöscht{% elif d.deckel %}{{ '%.2f'|format(d.deckel) }} €{% if d.ablauf %} · bis {{ d.ablauf }}{% endif %}{% elif d.anbieter != 'eigen' %}<span style="color:var(--err)">keine</span>{% else %}–{% endif %}</td>
       <td><span class="badge {{ p.state[0] }}">{{ p.state[1] }}</span></td></tr>
     {% endfor %}
   </table>
+  {% if alle_monate %}
+  <details class="kd-tabelle"><summary>Kosten aller Server je Monat</summary>
+    <table>
+      <tr><th>Monat</th><th>Server</th><th style="text-align:right">Kosten brutto</th></tr>
+      {% for m in alle_monate %}
+      <tr class="kd-monat"><td><strong>{{ '%02d' % m.monat[1] }}/{{ m.monat[0] }}</strong></td><td class="small muted">{{ m.server | length }} Server</td><td style="text-align:right"><strong>{{ '%.2f'|format(m.betrag) }} €</strong></td></tr>
+      {% for n, b in m.server | dictsort %}<tr><td></td><td class="small">{{ n }}</td><td style="text-align:right" class="small">{{ '%.2f'|format(b) }} €</td></tr>{% endfor %}
+      {% endfor %}
+    </table>
+    <div class="hint">Gerechnet aus den Preisen beim Anlegen; Server, die aus der Liste entfernt wurden, fehlen hier.</div>
+  </details>
+  {% endif %}
 </div>
 {% endif %}
 

@@ -12,6 +12,7 @@ import time
 import traceback
 
 from . import cloud, db, runner
+from . import kosten as kostenrechnung
 from .clients import ApiError, GitHub, Portainer, ProxyManager, interval_of
 from .runner import Skip, Wait
 
@@ -318,21 +319,13 @@ def step_sv_eintragen(c):
 
 
 # ======================================================= Kostendeckel
-def kosten(p):
-    """Bisherige Kosten eines Cloud-Servers: angefangene Stunden × Stundenpreis (brutto) + IPv4."""
-    if not p.get("seit") or p.get("geloescht"):
-        return 0.0
-    stunden = math.ceil((time.time() - p["seit"]) / 3600)
-    return round(stunden * (float(p.get("stunde") or 0) + 0.0008), 2)
-
-
 def server_loeschen(pid, grund):
     c = runner.Ctx(pid)
     if c.p.get("geloescht") or not c.p.get("cloud_id"):
         return
     _anbieter(c).loeschen(c.p["cloud_id"], c.p.get("firewall_id"))
-    c.save(geloescht=time.time(), kosten_ende=kosten(c.p))
-    c.log(f"✓ Cloud-Server gelöscht ({grund}) – Kosten bis dahin etwa {c.p['kosten_ende']:.2f} € brutto")
+    c.save(geloescht=time.time())
+    c.log(f"✓ Cloud-Server gelöscht ({grund}) – Kosten bis dahin etwa {kostenrechnung.bisher(c.p):.2f} € brutto")
     eintraege_weg(c)
     for p in db.projects():
         d = p["data"]
@@ -365,7 +358,7 @@ def waechter(intervall=60):
                         cloud.Hetzner(db.get_setting("hcloud_token")).firewall_setzen(d["firewall_id"], d.get("frei_ips") or [])
                         db.update_project_data(p["id"], offen_bis=None)
                         db.add_log(p["id"], "Firewall: Stunde abgelaufen – wieder nur für die freigeschalteten Adressen")
-                    k, deckel = kosten(d), float(d.get("deckel") or 0)
+                    k, deckel = kostenrechnung.bisher(d), float(d.get("deckel") or 0)
                     abgelaufen = d.get("ablauf") and time.strftime("%Y-%m-%d") > d["ablauf"]
                     if (deckel and k >= deckel) or abgelaufen:
                         server_loeschen(p["id"], "Ablaufdatum erreicht" if abgelaufen else f"Kostendeckel {deckel:.2f} € erreicht")
