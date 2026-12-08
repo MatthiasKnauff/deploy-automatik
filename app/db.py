@@ -289,6 +289,18 @@ def set_step(pid, key, status, message=""):
                   (status, message, time.time(), pid, key))
 
 
+def steps_neu(pid, liste):
+    """Schritte (key, title) in dieser Reihenfolge ans Ende stellen und auf „offen“ setzen (vorhandene wandern mit) –
+    z. B. Dateiserver eines Büros nachträglich ändern."""
+    with connect() as c:
+        idx = c.execute("SELECT COALESCE(MAX(idx), -1) FROM steps WHERE project_id=?", (pid,)).fetchone()[0]
+        for key, title in liste:
+            idx += 1
+            c.execute("DELETE FROM steps WHERE project_id=? AND key=?", (pid, key))
+            c.execute("INSERT INTO steps(project_id,idx,key,title,status,updated) VALUES(?,?,?,?, 'offen', ?)",
+                      (pid, idx, key, title, time.time()))
+
+
 def add_log(pid, text):
     with connect() as c:
         c.execute("INSERT INTO log(project_id,ts,text) VALUES(?,?,?)", (pid, time.time(), text))

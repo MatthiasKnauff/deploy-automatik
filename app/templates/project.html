@@ -96,6 +96,7 @@
 <div class="row">
 <a class="btn secondary" href="/projekt/{{ p.id }}/bearbeiten">Einstellungen bearbeiten</a>
 {% if d.kind not in ('self', 'buero') %}<a class="btn secondary" href="/projekt/{{ p.id }}/umziehen">Umziehen …</a>{% endif %}
+{% if d.kind == 'buero' and d.dateiserver == 'tunnel' %}<form method="post" action="/projekt/{{ p.id }}/tunnel-pruefen" style="display:inline"><button class="secondary">VPN-Tunnel prüfen</button></form>{% endif %}
 {% if d.kind != 'self' %}<a class="btn secondary" href="/projekt/{{ p.id }}/zugang">Zugang setzen …</a>{% endif %}
 <a class="btn danger" href="/projekt/{{ p.id }}/loeschen" style="border:1px solid #e7c3c0;background:#fff;color:var(--err)">Löschen …</a>
 </div>

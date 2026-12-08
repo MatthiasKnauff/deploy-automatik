@@ -39,17 +39,105 @@ def geheim_setzen(pid, werte):
 
 
 # ================================================================== Büro
-def buero_schritte(mit_test, mit_partner=False):
+LABEL = {"test": "Testserver", "prod": "Produktivserver"}
+
+
+def buero_schritte(mit_test, mit_partner=False, mit_tunnel=False):
     s = [("b_pruefen", "Vorabprüfung (Server, Port, Domain, Images)")]
     for w, label in ([("test", "Testserver")] if mit_test else []) + [("prod", "Produktivserver")]:
         s += [(f"b_dns_{w}", f"{label}: DNS-Eintrag"),
               (f"b_stack_{w}", f"{label}: Bauportal-Stack anlegen"),
               (f"{w}_proxy", f"{label}: Proxy-Host mit SSL anlegen"),
               (f"b_einr_{w}", f"{label}: erster Start und Einrichtung")]
+        if mit_tunnel:
+            s.append((f"b_tunnel_{w}", f"{label}: VPN-Tunnel zum Dateiserver prüfen"))
     if mit_partner:
         s += [("b_dns_partner", "Partnerportal: DNS-Eintrag"),
               ("b_stack_partner", "Partnerportal: Stack anlegen"),
               ("partner_proxy", "Partnerportal: Proxy-Host mit SSL anlegen")]
+    return s
+
+
+# ------------------------------------------------------------ VPN-Tunnel
+TUNNEL_WARTEN = 300   # so lange auf „verbunden“ und „Dateiserver erreichbar“ warten
+
+
+def _fritz_hilfe(c):
+    u = (c.p.get("fritz_url") or "").rstrip("/")
+    wo = f"{u}/#/access/wireguard" if u else "FRITZ!Box → Internet → Freigaben → VPN (WireGuard)"
+    return (f"In der FRITZ!Box ({wo}) prüfen: Gibt es die Verbindung für dieses Büro, ist ihr Haken gesetzt, und stammt die "
+            "hochgeladene Datei genau von ihr (nicht von einem anderen Gerät)? Nach einem Neustart der FRITZ!Box „VPN-Tunnel prüfen“ "
+            "erneut anklicken.")
+
+
+def tunnel_stand(text):
+    """Letzter Stand aus dem Protokoll des Tunnel-Containers (ab dem letzten Start): aus, fehler, keine, verbunden, erreichbar, nicht_erreichbar."""
+    zeilen = [z[z.index("Tunnel:"):] for z in text.splitlines() if "Tunnel:" in z]
+    for i in range(len(zeilen) - 1, -1, -1):
+        if zeilen[i].startswith(("Tunnel: aufgebaut", "Tunnel: aus", "Tunnel: DATEISERVER_IP fehlt")):
+            zeilen = zeilen[i:]
+            break
+    st = {"zeilen": zeilen[-6:], "start": bool(zeilen) and zeilen[0].startswith("Tunnel: aufgebaut")}
+    for z in zeilen:
+        if z.startswith(("Tunnel: aus", "Tunnel: DATEISERVER_IP fehlt")):
+            st["aus"] = z
+        elif "Aufbau fehlgeschlagen" in z:
+            st["fehler"] = z
+        elif z.startswith("Tunnel: verbunden"):
+            st["kontakt"] = True
+        elif z.startswith("Tunnel: keine Antwort"):
+            st["kontakt"] = False
+        elif z.startswith("Tunnel: Dateiserver") and z.endswith("nicht erreichbar"):
+            st["ds"] = False
+        elif z.startswith("Tunnel: Dateiserver") and z.endswith("erreichbar"):
+            st["ds"] = True
+    return st
+
+
+def tunnel_pruefen(c, w):
+    e, srv = c.env(w)
+    if c.p.get("dateiserver") != "tunnel":
+        raise Skip("kein VPN-Tunnel – der Dateiserver ist im selben Netz")
+    if not c.p.get(f"{w}_stack_id"):
+        raise Skip("Stack noch nicht angelegt")
+    pt, name = c.portainer(srv), f"{(e.get('env') or {}).get('INSTANZ') or e['stack_name']}-tunnel"
+    ip = (e.get("env") or {}).get("DATEISERVER_IP", "")
+    anfang, st = time.time(), {}
+    while time.time() < anfang + TUNNEL_WARTEN:
+        st = tunnel_stand(pt.logs(srv["endpoint_id"], name))
+        if st.get("aus"):
+            raise ApiError(f"Der Tunnel läuft nicht: {st['aus']}. WireGuard-Datei unter Einstellungen → „Dateiserver des Büros“ neu hochladen.")
+        if st.get("kontakt") is False:
+            raise ApiError(f"Die FRITZ!Box antwortet nicht. {_fritz_hilfe(c)}")
+        if st.get("kontakt") and st.get("ds"):
+            return f"verbunden, Dateiserver {ip} erreichbar"
+        if st.get("start") and "ds" not in st and time.time() - anfang > 60:
+            # die Meldung „Dateiserver … erreichbar“ kommt in den ersten Sekunden – fehlt sie, ist das Image älter
+            raise Skip("nicht geprüft – das Bauportal meldet den Stand des Tunnels erst ab der nächsten Freigabe")
+        time.sleep(10)
+    if st.get("fehler"):
+        raise ApiError(f"{st['fehler']} – Protokoll des Containers {name} in Portainer ansehen.")
+    if st.get("kontakt") and st.get("ds") is False:
+        raise ApiError(f"Der Tunnel steht, aber der Dateiserver {ip} antwortet nicht (Port 445). Stimmt die IP-Adresse, "
+                       "und läuft der Dateiserver im Netz der FRITZ!Box?")
+    raise ApiError(f"Nach {TUNNEL_WARTEN // 60} Minuten keine Meldung vom Tunnel ({name}). " + " · ".join(st.get("zeilen") or ["kein Protokoll"]))
+
+
+def _neustart(c, w):
+    e, srv = c.env(w)
+    if not c.p.get(f"{w}_stack_id"):
+        raise Skip("Stack noch nicht angelegt – die Werte gelten beim Anlegen")
+    runner._redeploy(c, w, runner._stack_env(e))
+    return "mit dem neuen Dateiserver neu gestartet"
+
+
+def dateiserver_schritte(c_p, tunnel):
+    s = []
+    for w in ("test", "prod"):
+        if c_p.get(w):
+            s.append((f"b_neustart_{w}", f"{LABEL[w]}: Stack mit dem neuen Dateiserver neu starten"))
+            if tunnel:
+                s.append((f"b_tunnel_{w}", f"{LABEL[w]}: VPN-Tunnel zum Dateiserver prüfen"))
     return s
 
 
@@ -297,5 +385,7 @@ runner.STEP_FUNCS.update({
     "b_stack_test": lambda c: _stack(c, "test"), "b_stack_prod": lambda c: _stack(c, "prod"),
     "b_stack_partner": lambda c: _stack(c, "partner"), "partner_proxy": lambda c: runner._proxy(c, "partner"),
     "b_einr_test": lambda c: _einrichtung(c, "test"), "b_einr_prod": lambda c: _einrichtung(c, "prod"),
+    "b_tunnel_test": lambda c: tunnel_pruefen(c, "test"), "b_tunnel_prod": lambda c: tunnel_pruefen(c, "prod"),
+    "b_neustart_test": lambda c: _neustart(c, "test"), "b_neustart_prod": lambda c: _neustart(c, "prod"),
     "sv_anlegen": step_sv_anlegen, "sv_bereit": step_sv_bereit, "sv_eintragen": step_sv_eintragen,
 })

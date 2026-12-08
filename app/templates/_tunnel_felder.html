@@ -1,0 +1,34 @@
+{# VPN-Tunnel zum Dateiserver: Adresse der FRITZ!Box · Anleitung mit direktem Link · Datei + IP. Variablen: fu, ip, behalten, name #}
+<ol class="tunnel-schritte">
+  <li><label for="fritz_url"><strong>Adresse der FRITZ!Box</strong> – so, wie sie von außen im Browser steht (MyFRITZ)</label>
+    <input id="fritz_url" name="fritz_url" value="{{ fu }}" placeholder="https://abc123xyz.myfritz.net:455/">
+    <div class="hint">Zu finden in der FRITZ!Box unter Internet → MyFRITZ!-Konto („Ihre MyFRITZ!-Adresse“) bzw. Internet → Freigaben → FRITZ!Box-Dienste.
+      Im Büronetz geht auch <code>http://fritz.box</code>.</div></li>
+  <li><strong>VPN-Verbindung in der FRITZ!Box anlegen</strong>
+    <p class="row" style="margin:6px 0"><a class="btn secondary" id="fritz_link" href="#" target="_blank" rel="noopener">FRITZ!Box → VPN (WireGuard) öffnen ↗</a>
+      <span class="small muted" id="fritz_link_ohne">erst die Adresse oben eintragen – oder von Hand: Internet → Freigaben → VPN (WireGuard)</span></p>
+    <ol class="small">
+      <li>Anmelden, unten „WireGuard®-Verbindung hinzufügen“ → <strong>„Einzelgerät verbinden“</strong> → Weiter</li>
+      <li>Name: <strong>Bauportal {{ name or '' }}</strong> → Fertigstellen</li>
+      <li>Die FRITZ!Box fragt nach einer <strong>Bestätigung</strong>: Code aus der Authenticator-App eingeben, die Taste an der FRITZ!Box drücken
+        oder am Telefon bestätigen – je nachdem, was eingerichtet ist</li>
+      <li>Im Fenster „Einstellungen auf Ihr Gerät übertragen“ → <strong>„Einstellungen herunterladen“</strong> (Datei <code>wg_config….conf</code>) → Fertig</li>
+      <li>Jede Verbindung hat eigene Schlüssel: die Datei einer anderen Verbindung (Handy, Laptop) funktioniert nicht</li>
+      <li>Die FRITZ!Box braucht eine öffentliche IPv4 oder IPv6 (MyFRITZ). Bei DS-Lite ohne IPv4: Cloud-Server mit IPv6</li>
+    </ol></li>
+  <li><strong>Datei und Dateiserver</strong>
+    <div class="grid2">
+      <div><label for="wg">WireGuard-Datei aus Schritt 2 (.conf){% if behalten %} – leer lassen, um die bisherige zu behalten{% endif %}</label>
+        <input id="wg" type="file" name="wg" accept=".conf,text/plain"></div>
+      <div><label for="dateiserver_ip">IP-Adresse des Dateiservers im Büro</label>
+        <input id="dateiserver_ip" name="dateiserver_ip" value="{{ ip }}" placeholder="192.168.178.20"></div>
+    </div>
+    <div class="hint">Die Datei geht nur in den Stack (sie enthält den Schlüssel); hindurch darf nur der Dateiserver. Nach dem Start prüft die Automatik,
+      ob die FRITZ!Box antwortet und der Dateiserver erreichbar ist.</div></li>
+</ol>
+<script>
+(() => { const f = document.getElementById('fritz_url'), a = document.getElementById('fritz_link'), o = document.getElementById('fritz_link_ohne');
+  const zeig = () => { let u = f.value.trim(); if (u && !/^https?:\/\//.test(u)) u = 'https://' + u;
+    u = u.split('#')[0].replace(/\/+$/, ''); a.style.display = u ? '' : 'none'; o.style.display = u ? 'none' : ''; a.href = u + '/#/access/wireguard'; };
+  f.addEventListener('input', zeig); zeig(); })();
+</script>

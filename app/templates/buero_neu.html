@@ -71,17 +71,7 @@
       <span class="muted small">Server in der Cloud – WireGuard, nur der Dateiserver geht hindurch</span></label>
   </div>
   <div id="tunnelbox" style="display:none">
-    <div class="grid2">
-      <div><label for="wg">WireGuard-Datei des Routers (.conf, z. B. aus der FRITZ!Box)</label><input id="wg" type="file" name="wg" accept=".conf,text/plain"></div>
-      <div><label for="dateiserver_ip">IP-Adresse des Dateiservers im Büro</label><input id="dateiserver_ip" name="dateiserver_ip" value="{{ f.get('dateiserver_ip','') }}" placeholder="192.168.178.20"></div>
-    </div>
-    <details style="margin-top:10px"><summary>So erzeugst du die Datei (Beispiel FRITZ!Box)</summary>
-      <ol class="small">
-        <li>FRITZ!Box-Oberfläche → Internet → Freigaben → VPN (WireGuard) → „VPN-Verbindung hinzufügen“</li>
-        <li>„Einzelnes Gerät verbinden“, Name „Bauportal“ → Einstellungsdatei herunterladen und hier wählen</li>
-        <li>Die FRITZ!Box braucht eine öffentliche IPv4 oder IPv6 (MyFRITZ-Adresse). Bei DS-Lite ohne IPv4: Cloud-Server mit IPv6</li>
-        <li>Die Datei wird nicht gespeichert, nur in den Stack gegeben; die Automatik lässt nur den Dateiserver hindurch</li>
-      </ol></details>
+    {% with fu=f.get('fritz_url',''), ip=f.get('dateiserver_ip',''), behalten=False, name=f.get('name','') %}{% include "_tunnel_felder.html" %}{% endwith %}
   </div>
 </div>
 

@@ -128,3 +128,6 @@ details.ordner > summary:hover .umbenennen, .umbenennen:focus-within { opacity: 
 .info { padding: 10px 12px; background: var(--accent-2); border-radius: 6px; font-size: 14px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; }
 @media (max-width: 760px) { .grid3 { grid-template-columns: 1fr; } }
+.tunnel-schritte { padding-left: 20px; margin: 10px 0 0; }
+.tunnel-schritte > li { margin-bottom: 14px; }
+.tunnel-schritte > li > ol { margin: 6px 0 0; }

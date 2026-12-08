@@ -99,6 +99,7 @@ def buero_neu():
         o, n = buero.quelle().split("/", 1)
         data = {"kind": "buero", "name": name, "slug": slug, "owner": o, "quelle": n, "template": "buero", "private": False,
                 "ordner": f.get("ordner", "").strip()[:60], "admin": admin, "dateiserver": "tunnel" if tunnel else "netz",
+                "fritz_url": _fritz_url(f) if tunnel else "",
                 "prod": _ziel(srv, slug, port, dom, env), "test": None,
                 "clone_url": f"https://github.com/{o}/{n}.git", "repo_url": f"https://github.com/{o}/{n}"}
         geheim = {"prod": einmal, "start": kw}
@@ -117,7 +118,7 @@ def buero_neu():
                                        {"INSTANZ": slug + "-partner", "DB_PASSWORT": secrets.token_urlsafe(24),
                                         "ADRESSE": f"https://{pdom}" if pdom else f"http://{srv['host']}:{pport}"}),
                                "volume_name": slug + "-partner", "ref": "refs/heads/deploy-prod", "compose_file": "partnerportal.yml"}
-        pid = db.create_project(name, slug, data, buero.buero_schritte(bool(data["test"]), bool(data.get("partner"))))
+        pid = db.create_project(name, slug, data, buero.buero_schritte(bool(data["test"]), bool(data.get("partner")), tunnel))
         buero.geheim_setzen(pid, geheim)
         db.add_log(pid, f"Büro angelegt: {slug} auf {srv['name']} (Port {port}, {dom})")
         runner.start(pid)
@@ -427,6 +428,14 @@ def offen_auf_zeit(pid):
     return redirect(url_for("project", pid=pid))
 
 
+def _fritz_url(f):
+    """Adresse der FRITZ!Box, wie sie im Browser steht (z. B. https://xyz.myfritz.net:455/) – nur für Links in Anleitung und Meldungen."""
+    u = f.get("fritz_url", "").strip()
+    if u and not re.match(r"https?://", u):
+        u = "https://" + u
+    return u.split("#")[0].rstrip("/")
+
+
 def _wg_pruefen(text, dsip):
     """WireGuard-Datei des Routers und IP des Dateiservers prüfen – (Datei als base64, Fehler)."""
     fehler = []
@@ -462,7 +471,7 @@ def dateiserver(pid):
             for x in fehler:
                 flash(x, "fehler")
             return redirect(url_for("project_edit", pid=pid))
-    neu, changes = {}, {}
+    neu = {}
     for w in ("test", "prod"):
         if not d.get(w):
             continue
@@ -473,17 +482,28 @@ def dateiserver(pid):
         else:
             env.pop("WG_KONFIG", None)
             env.pop("DATEISERVER_IP", None)
-        if env != (e.get("env") or {}):
-            e["env"] = env
-            neu[w] = e
-            changes[w] = {"domain": False, "port": False, "env": True, "poll": False, "user": False}
-    if not changes:
-        flash("Nichts geändert.", "ok")
-        return redirect(url_for("project", pid=pid))
-    db.update_project_data(pid, dateiserver="tunnel" if tunnel else "netz", **neu)
+        e["env"] = env
+        neu[w] = e
+    db.update_project_data(pid, dateiserver="tunnel" if tunnel else "netz", fritz_url=_fritz_url(f) if tunnel else "", **neu)
     db.add_log(pid, f"Dateiserver: {'VPN-Tunnel zu ' + dsip if tunnel else 'im selben Netz (VPN-Tunnel entfernt)'}"
                     + (" – neue WireGuard-Datei" if wg else ""))
-    runner.apply_settings(pid, changes, False)
+    if not tunnel:
+        for st in db.steps(pid):
+            if st["key"].startswith("b_tunnel_"):
+                db.set_step(pid, st["key"], "übersprungen", "kein VPN-Tunnel mehr")
+    db.steps_neu(pid, buero.dateiserver_schritte(db.project(pid)["data"], tunnel))
+    runner.start(pid)
+    return redirect(url_for("project", pid=pid))
+
+
+@bp.post("/projekt/<int:pid>/tunnel-pruefen")
+@login_required
+def tunnel_pruefen(pid):
+    p = db.project(pid)
+    if not p or p["data"].get("dateiserver") != "tunnel" or runner.is_running(pid):
+        return redirect(url_for("project", pid=pid))
+    db.steps_neu(pid, [(f"b_tunnel_{w}", f"{buero.LABEL[w]}: VPN-Tunnel zum Dateiserver prüfen") for w in ("test", "prod") if p["data"].get(w)])
+    runner.start(pid)
     return redirect(url_for("project", pid=pid))
 
 

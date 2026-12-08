@@ -81,20 +81,10 @@
     <label><input type="radio" name="dateiserver" value="tunnel" {{ 'checked' if wg_an }}><strong>Über VPN-Tunnel</strong><br>
       <span class="muted small">Server in der Cloud – WireGuard, nur der Dateiserver geht hindurch</span></label>
   </div>
-  <div id="tunnelbox" class="grid2" style="margin-top:10px">
-    <div><label for="wg">WireGuard-Datei des Routers (.conf){% if wg_an %} – leer lassen, um die bisherige zu behalten{% endif %}</label>
-      <input id="wg" type="file" name="wg" accept=".conf,text/plain"></div>
-    <div><label for="dateiserver_ip">IP-Adresse des Dateiservers im Büro</label>
-      <input id="dateiserver_ip" name="dateiserver_ip" value="{{ d.prod.env.DATEISERVER_IP if d.prod and d.prod.env else '' }}" placeholder="192.168.178.20"></div>
+  <div id="tunnelbox" style="margin-top:10px">
+    {% with fu=d.fritz_url or '', ip=(d.prod.env.DATEISERVER_IP if d.prod and d.prod.env else ''), behalten=wg_an, name=p.name %}{% include "_tunnel_felder.html" %}{% endwith %}
   </div>
-  <details style="margin-top:10px"><summary>So erzeugst du die Datei (Beispiel FRITZ!Box)</summary>
-    <ol class="small">
-      <li>FRITZ!Box-Oberfläche → Internet → Freigaben → VPN (WireGuard) → „VPN-Verbindung hinzufügen“</li>
-      <li>„Einzelnes Gerät verbinden“, Name „Bauportal“ → Einstellungsdatei herunterladen und hier wählen</li>
-      <li>Die FRITZ!Box braucht eine öffentliche IPv4 oder IPv6 (MyFRITZ-Adresse). Bei DS-Lite ohne IPv4: Cloud-Server mit IPv6</li>
-    </ol>
-  </details>
-  <p class="row"><button>Dateiserver übernehmen</button> <span class="small muted">Der Stack startet danach neu (Test und Produktiv); im Bauportal steht der Stand unter Verwaltung → Ablage &amp; Server.</span></p>
+  <p class="row"><button>Dateiserver übernehmen</button> <span class="small muted">Der Stack startet danach neu (Test und Produktiv), dann prüft die Automatik den Tunnel; im Bauportal steht der Stand unter Verwaltung → Ablage &amp; Server.</span></p>
 </form>
 <script>
 (() => { const box = document.getElementById('tunnelbox');
