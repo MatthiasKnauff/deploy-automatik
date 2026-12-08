@@ -90,6 +90,12 @@
     <div class="log" id="log"></div>
   </div>
 </div>
+{% if d.geloescht or not d.cloud_id %}
+<form method="post" action="/projekt/{{ p.id }}/entfernen" class="row" style="margin-bottom:16px">
+  <button class="danger">Aus der Liste entfernen</button>
+  <span class="small muted">{{ 'Beim Anbieter läuft nichts mehr.' if d.anbieter != 'eigen' else 'Der Server selbst bleibt, wie er ist.' }} Die Einträge unter Einstellungen (Server, Proxy Manager) gehen mit; eine liegengebliebene Firewall wird beim Anbieter gelöscht.</span>
+</form>
+{% endif %}
 {% if geheim.portainer_pw %}
 <details class="panel"><summary>Zugänge (nur für den Notfall)</summary>
   <p class="small">Portainer: Benutzer <code>admin</code>, Kennwort <code>{{ geheim.portainer_pw }}</code><br>

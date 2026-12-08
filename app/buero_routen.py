@@ -428,3 +428,29 @@ def offen_auf_zeit(pid):
     db.add_log(pid, "Firewall: Portainer und Proxy-Manager-Verwaltung für alle offen – für 1 Stunde" if auf
                else "Firewall: wieder nur für die freigeschalteten Adressen")
     return redirect(url_for("project", pid=pid))
+
+
+@bp.post("/projekt/<int:pid>/entfernen")
+@login_required
+def server_entfernen(pid):
+    """Server-Eintrag aus der Liste nehmen – nur, wenn beim Anbieter nichts mehr läuft (gelöscht, nie angelegt oder eigener Server).
+    Räumt eine liegengebliebene Firewall und die von der Automatik eingetragenen Server/Proxy-Einträge mit weg."""
+    p = db.project(pid)
+    if not p or p["data"].get("kind") != "server":
+        return redirect("/")
+    d = p["data"]
+    if d.get("cloud_id") and not d.get("geloescht"):
+        flash("Der Cloud-Server läuft noch – erst „Server jetzt löschen“.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    c = runner.Ctx(pid)
+    if d.get("firewall_id") and not d.get("cloud_id") and d.get("anbieter") == "hetzner":
+        try:
+            cloud.Hetzner(db.get_setting("hcloud_token")).loeschen(None, d["firewall_id"])
+        except ApiError as ex:
+            flash(f"Firewall beim Anbieter nicht gelöscht: {ex}", "fehler")
+            return redirect(url_for("project", pid=pid))
+    buero.eintraege_weg(c)
+    buero.geheim_setzen(pid, {})
+    db.delete_project(pid)
+    flash(f"„{p['name']}“ aus der Liste entfernt.", "ok")
+    return redirect("/")

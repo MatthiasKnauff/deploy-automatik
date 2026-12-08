@@ -167,7 +167,8 @@ class Hetzner(_Api):
         return r.json()["server"] if r.status_code == 200 else None
 
     def loeschen(self, sid, firewall_id=None):
-        self._req("DELETE", f"/servers/{sid}", ok=(200, 204, 404))
+        if sid:
+            self._req("DELETE", f"/servers/{sid}", ok=(200, 204, 404))
         if firewall_id:   # erst frei, wenn der Server weg ist
             for _ in range(12):
                 if self._req("DELETE", f"/firewalls/{firewall_id}", ok=(200, 204, 404, 409, 422)).status_code != 422:

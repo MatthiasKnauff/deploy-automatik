@@ -182,7 +182,12 @@ def step_sv_anlegen(c):
     ips = [x for x in [cloud.eigene_ip()] if x]
     fw = api.firewall(f"{c.p['slug']}-firewall", ips)
     c.save(frei_ips=ips)
-    s = api.anlegen(c.p["slug"], c.p["typ"], c.p["ort"], cloud.skript(g["portainer_pw"], g["npm_email"], g["npm_pw"]), fw)
+    try:
+        s = api.anlegen(c.p["slug"], c.p["typ"], c.p["ort"], cloud.skript(g["portainer_pw"], g["npm_email"], g["npm_pw"]), fw)
+    except ApiError:
+        if fw:   # sonst bliebe eine Firewall ohne Server beim Anbieter liegen
+            api.loeschen(None, fw)
+        raise
     c.save(cloud_id=s["id"], firewall_id=fw, ip=s["ip"], seit=time.time())
     return f"{cloud.ANBIETER[c.p['anbieter']][1]}: {c.p['typ']} in {c.p['ort']} angelegt" + (f", IP {s['ip']}" if s["ip"] else "") + \
         (" · Firewall: nur 80/443 offen, Portainer und Proxy-Manager-Verwaltung nur für die Automatik" if fw else "")
@@ -240,10 +245,23 @@ def server_loeschen(pid, grund):
     _anbieter(c).loeschen(c.p["cloud_id"], c.p.get("firewall_id"))
     c.save(geloescht=time.time(), kosten_ende=kosten(c.p))
     c.log(f"✓ Cloud-Server gelöscht ({grund}) – Kosten bis dahin etwa {c.p['kosten_ende']:.2f} € brutto")
+    eintraege_weg(c)
     for p in db.projects():
         d = p["data"]
-        if d.get("kind") == "buero" and any((d.get(w) or {}).get("server_id") == c.p.get("server_id") for w in ("test", "prod")):
+        if d.get("kind") == "buero" and c.p.get("server_id") and any((d.get(w) or {}).get("server_id") == c.p.get("server_id") for w in ("test", "prod", "partner")):
             db.add_log(p["id"], f"⚠ Der Cloud-Server „{c.p['name']}“ wurde gelöscht ({grund}) – dieses Büro läuft nicht mehr")
+
+
+def eintraege_weg(c):
+    """Server und Proxy Manager, die die Automatik für diesen Server eingetragen hat, wieder austragen (keine verwaisten Einträge).
+    Ein Büro, das noch darauf zeigt, bleibt in der Liste und meldet, dass sein Server fehlt."""
+    if c.p.get("server_id") and db.server(c.p["server_id"]):
+        db.delete_server(c.p["server_id"])
+        c.log("Server aus den Einstellungen ausgetragen")
+    if c.p.get("proxy_id") and db.proxy(c.p["proxy_id"]):
+        db.delete_proxy(c.p["proxy_id"])
+        c.log("Proxy Manager aus den Einstellungen ausgetragen")
+    c.save(server_id=None, proxy_id=None)
 
 
 def waechter(intervall=60):
