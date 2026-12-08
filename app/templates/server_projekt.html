@@ -60,6 +60,21 @@
     </ul>
     {% if d.server_id %}<p class="small" style="margin-bottom:0"><a href="https://{{ d.ip }}:9443" target="_blank" rel="noopener">Portainer öffnen</a> ·
       <a href="http://{{ d.ip }}:81" target="_blank" rel="noopener">Proxy Manager öffnen</a> · <a href="/buero/neu">Büro darauf ausrollen</a></p>{% endif %}
+    {% if d.firewall_id and not d.geloescht %}
+    <div class="info" style="margin-top:12px">
+      <strong>Erreichbar nur von freigeschalteten Adressen</strong> (Firewall: Portainer und Proxy-Manager-Verwaltung):
+      {{ (d.frei_ips or ['nur die Automatik']) | join(', ') }}.
+      Portainer zeigt beim ersten Öffnen eine Zertifikatswarnung (eigenes Zertifikat) – „Trotzdem fortfahren“.
+      <form method="post" action="/projekt/{{ p.id }}/freischalten" class="row" style="margin-top:8px">
+        {% if ich_ip and ich_ip not in (d.frei_ips or []) %}<button name="ip" value="{{ ich_ip }}">Meine Adresse {{ ich_ip }} freischalten</button>{% endif %}
+        <input name="ip" placeholder="andere öffentliche IP, z. B. des Büros" style="max-width:240px" {{ 'disabled' if ich_ip and ich_ip not in (d.frei_ips or []) }} id="frei-ip">
+        {% if not (ich_ip and ich_ip not in (d.frei_ips or [])) %}<button class="secondary">Freischalten</button>{% endif %}
+      </form>
+      {% if not ich_ip %}<div class="hint">Deine öffentliche Adresse sieht die Automatik hier nicht (du bist im selben Netz). Sie steht z. B. auf <a href="https://www.wieistmeineip.de" target="_blank" rel="noopener">wieistmeineip.de</a>.</div>{% endif %}
+      {% if d.frei_ips and d.frei_ips|length > 1 %}<form method="post" action="/projekt/{{ p.id }}/freischalten" class="row" style="margin-top:6px">
+        <span class="small muted">Wieder entfernen:</span>{% for x in d.frei_ips[1:] %}<button class="secondary" name="weg" value="{{ x }}" style="padding:2px 8px">✕ {{ x }}</button>{% endfor %}</form>{% endif %}
+    </div>
+    {% endif %}
   </div>
   <div class="panel">
     <h2>Protokoll</h2>

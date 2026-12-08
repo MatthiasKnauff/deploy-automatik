@@ -326,7 +326,8 @@ def project(pid):
     steps = db.steps(pid)
     if p["data"].get("kind") == "server":
         return render_template("server_projekt.html", p=p, d=p["data"], steps=steps, log=db.logs(pid),
-                               state=_state(pid, steps), kosten=buero.kosten(p["data"]), geheim=buero.geheim(pid), now=time.time())
+                               state=_state(pid, steps), kosten=buero.kosten(p["data"]), geheim=buero.geheim(pid), now=time.time(),
+                               ich_ip=_buero_client_ip())
     links = _links(p)
     return render_template("project.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), alle_ordner=_alle_ordner(),
                            build=_letzter_build(*_repo(p["data"])),
@@ -953,7 +954,7 @@ def health():
 
 
 from . import buero  # noqa: E402  (Schritte für Büro und Server melden sich beim Runner an)
-from .buero_routen import bp as _buero_bp  # noqa: E402
+from .buero_routen import bp as _buero_bp, client_ip as _buero_client_ip  # noqa: E402
 
 app.register_blueprint(_buero_bp)
 runner.resume()

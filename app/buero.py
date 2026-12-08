@@ -179,7 +179,9 @@ def step_sv_anlegen(c):
     if c.p.get("cloud_id"):
         raise Skip("schon angelegt")
     api = _anbieter(c)
-    fw = api.firewall(f"{c.p['slug']}-firewall", cloud.eigene_ip())
+    ips = [x for x in [cloud.eigene_ip()] if x]
+    fw = api.firewall(f"{c.p['slug']}-firewall", ips)
+    c.save(frei_ips=ips)
     s = api.anlegen(c.p["slug"], c.p["typ"], c.p["ort"], cloud.skript(g["portainer_pw"], g["npm_email"], g["npm_pw"]), fw)
     c.save(cloud_id=s["id"], firewall_id=fw, ip=s["ip"], seit=time.time())
     return f"{cloud.ANBIETER[c.p['anbieter']][1]}: {c.p['typ']} in {c.p['ort']} angelegt" + (f", IP {s['ip']}" if s["ip"] else "") + \

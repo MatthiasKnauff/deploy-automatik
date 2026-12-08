@@ -139,15 +139,20 @@ class Hetzner(_Api):
                             "monat": float(p["price_monthly"]["gross"]), "stunde": float(p["price_hourly"]["gross"])})
         return sorted(out, key=lambda x: (x["monat"], x["ort"]))
 
-    def firewall(self, name, verwaltung_ip):
-        """Nur 80/443 (Proxy Manager) und SSH offen; Portainer (9443) und Proxy-Manager-Verwaltung (81) nur für die Deploy-Automatik.
-        Die Ports der Apps bleiben zu – der Proxy Manager erreicht sie auf demselben Server."""
+    @staticmethod
+    def _regeln(ips):
+        """Nur 80/443 (Proxy Manager) und SSH offen; Portainer (9443) und Proxy-Manager-Verwaltung (81) nur von den freigeschalteten
+        Adressen (die Automatik und wer sie freischaltet). Die Ports der Apps bleiben zu – der Proxy Manager erreicht sie auf demselben Server."""
         alle = ["0.0.0.0/0", "::/0"]
+        frei = [f"{ip}/32" if ":" not in ip else f"{ip}/128" for ip in ips if ip] or alle
         regel = lambda port, quellen: {"direction": "in", "protocol": "tcp", "port": port, "source_ips": quellen}
-        rules = [regel("22", alle), regel("80", alle), regel("443", alle),
-                 regel("9443", [f"{verwaltung_ip}/32"] if verwaltung_ip else alle),
-                 regel("81", [f"{verwaltung_ip}/32"] if verwaltung_ip else alle)]
-        return self._req("POST", "/firewalls", json={"name": name, "rules": rules}).json()["firewall"]["id"]
+        return [regel("22", alle), regel("80", alle), regel("443", alle), regel("9443", frei), regel("81", frei)]
+
+    def firewall(self, name, ips):
+        return self._req("POST", "/firewalls", json={"name": name, "rules": self._regeln(ips)}).json()["firewall"]["id"]
+
+    def firewall_setzen(self, firewall_id, ips):
+        self._req("POST", f"/firewalls/{firewall_id}/actions/set_rules", json={"rules": self._regeln(ips)})
 
     def anlegen(self, name, typ, ort, user_data, firewall_id=None):
         j = self._req("POST", "/servers", json={"name": name, "server_type": typ, "location": ort, "image": "debian-12",
@@ -193,7 +198,7 @@ class DigitalOcean(_Api):
                             "monat": float(t["price_monthly"]), "stunde": float(t["price_hourly"])})
         return sorted(out, key=lambda x: (x["monat"], x["ort"]))
 
-    def firewall(self, name, verwaltung_ip):
+    def firewall(self, name, ips):
         return None   # DigitalOcean: Cloud-Firewall von Hand (Ports 22, 80, 443 offen; 9443 und 81 nur für die Automatik)
 
     def anlegen(self, name, typ, ort, user_data, firewall_id=None):

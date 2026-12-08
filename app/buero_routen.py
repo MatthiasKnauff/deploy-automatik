@@ -353,3 +353,55 @@ def assistent_images():
             st = f"nicht lesbar ({ex})"
         out.append({"name": n, "stand": st, "link": f"https://github.com/users/{owner}/packages/container/{n}/settings"})
     return jsonify(images=out)
+
+
+# ------------------------------------------------- Zugang zu Portainer / Proxy Manager (Firewall)
+def client_ip():
+    """Öffentliche Adresse des Browsers – hinter dem Proxy Manager aus X-Forwarded-For, sonst die Verbindung selbst."""
+    import ipaddress
+    for roh in [*(request.headers.get("X-Forwarded-For", "").split(",")), request.headers.get("X-Real-IP", ""), request.remote_addr or ""]:
+        roh = roh.strip()
+        try:
+            if roh and ipaddress.ip_address(roh).is_global:
+                return roh
+        except ValueError:
+            continue
+    return ""
+
+
+@bp.post("/projekt/<int:pid>/freischalten")
+@login_required
+def freischalten(pid):
+    """Eine Adresse für Portainer (9443) und die Proxy-Manager-Verwaltung (81) in der Firewall des Cloud-Servers freischalten
+    bzw. wieder entfernen (weg=…). Die Adresse der Automatik bleibt immer drin."""
+    import ipaddress
+    p = db.project(pid)
+    d = p["data"] if p else {}
+    if not d.get("firewall_id") or d.get("anbieter") != "hetzner":
+        flash("Für diesen Server gibt es keine Firewall der Automatik.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    ips = list(dict.fromkeys(d.get("frei_ips") or []))
+    eigene = cloud.eigene_ip()
+    if eigene and eigene not in ips:
+        ips.insert(0, eigene)
+    weg, neu = request.form.get("weg", "").strip(), (request.form.get("ip") or "").strip()
+    try:
+        if neu:
+            if not ipaddress.ip_address(neu).is_global:
+                raise ValueError
+            if neu not in ips:
+                ips.append(neu)
+    except ValueError:
+        flash(f"„{neu}“ ist keine öffentliche IP-Adresse.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    if weg and weg != eigene:
+        ips = [x for x in ips if x != weg]
+    try:
+        cloud.Hetzner(db.get_setting("hcloud_token")).firewall_setzen(d["firewall_id"], ips)
+    except ApiError as ex:
+        flash(str(ex), "fehler")
+        return redirect(url_for("project", pid=pid))
+    db.update_project_data(pid, frei_ips=ips)
+    db.add_log(pid, "Firewall: Portainer und Proxy-Manager-Verwaltung erreichbar von " + ", ".join(ips))
+    flash(("Freigeschaltet: " + neu) if neu else ("Entfernt: " + weg), "ok")
+    return redirect(url_for("project", pid=pid))
