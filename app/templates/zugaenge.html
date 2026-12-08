@@ -61,6 +61,26 @@
   </table>
 </div>
 
+<form class="panel" id="mail" method="post" action="/zugaenge/mail">
+  <h2>Mailserver und Benachrichtigungen</h2>
+  <p class="small muted" style="margin-top:0">Warnungen der Kostensperre und gestörte Zugänge per Mail. Ohne Mailserver stehen sie nur im Protokoll des Servers.
+    {% if mail.stand %}<br>{{ stand(mail.stand) }}{% endif %}</p>
+  <div class="grid3">
+    <div><label>Mailserver (SMTP)</label><input name="smtp_host" value="{{ mail.smtp_host }}" placeholder="smtp.office365.com"></div>
+    <div><label>Port</label><input name="smtp_port" value="{{ mail.smtp_port or '587' }}" inputmode="numeric"><div class="hint">587 = STARTTLS, 465 = SSL</div></div>
+    <div><label>Benutzer</label><input name="smtp_benutzer" value="{{ mail.smtp_benutzer }}" autocomplete="off"></div>
+    <div><label>Kennwort</label><input type="password" name="smtp_kennwort" autocomplete="new-password" placeholder="{{ '•••••••• gespeichert – leer lassen zum Behalten' if mail.kennwort else '' }}"></div>
+    <div><label>Absender</label><input name="smtp_absender" value="{{ mail.smtp_absender }}" placeholder="leer = Benutzer"></div>
+    <div><label>An</label><input name="smtp_an" value="{{ mail.smtp_an }}" placeholder="du@buero.de"></div>
+  </div>
+  <label style="margin-top:14px">Mail schicken …</label>
+  {% for a, t, an in mail.anlaesse %}
+  <label class="check"><input type="checkbox" name="an_{{ a }}" value="1" {{ 'checked' if an }}> {{ t }}{% if a == 'deckel80' %} –
+    <input name="prozent" value="{{ mail.prozent }}" inputmode="numeric" style="width:60px;display:inline-block"> %{% endif %}</label>
+  {% endfor %}
+  <p class="row"><button>Speichern</button><button class="secondary" name="test" value="1">Speichern und Testmail</button></p>
+</form>
+
 <div class="panel">
   <div class="row"><h2 style="margin:0">Docker-Server (Portainer)</h2><span class="spacer"></span><a class="btn secondary" href="/server/neu">Server hinzufügen</a></div>
   {% if servers %}

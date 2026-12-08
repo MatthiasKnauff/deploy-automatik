@@ -4,6 +4,7 @@ Büro: kein eigenes Repository – der Stack holt die fertige Compose-Datei aus 
 Bauportals; jede Freigabe erreicht so alle Büros. Einmalige Werte (erstes Admin-Konto, Büroname, Datensicherung) gehen nur für
 den ersten Start in den Stack und werden danach wieder herausgenommen; sie liegen bis dahin verschlüsselt in den Einstellungen.
 """
+import datetime as dt
 import json
 import math
 import secrets
@@ -13,6 +14,7 @@ import traceback
 
 from . import cloud, db, runner
 from . import kosten as kostenrechnung
+from . import melden
 from .clients import ApiError, GitHub, Portainer, ProxyManager, interval_of
 from .runner import Skip, Wait
 
@@ -326,6 +328,9 @@ def server_loeschen(pid, grund):
     _anbieter(c).loeschen(c.p["cloud_id"], c.p.get("firewall_id"))
     c.save(geloescht=time.time())
     c.log(f"✓ Cloud-Server gelöscht ({grund}) – Kosten bis dahin etwa {kostenrechnung.bisher(c.p):.2f} € brutto")
+    melden.melden("geloescht", f"Server „{c.p['name']}“ gelöscht",
+                  f"Der Cloud-Server „{c.p['name']}“ ({c.p.get('typ')}, {c.p.get('ip')}) wurde gelöscht: {grund}.\n"
+                  f"Kosten bis dahin etwa {kostenrechnung.bisher(c.p):.2f} € brutto.")
     eintraege_weg(c)
     for p in db.projects():
         d = p["data"]
@@ -345,11 +350,51 @@ def eintraege_weg(c):
     c.save(server_id=None, proxy_id=None)
 
 
+def _vorwarnen(p, d, k, deckel):
+    """Warnungen vor dem Löschen: bei x % des Deckels und einen Tag vorher – je einmal, ins Protokoll und per Mail."""
+    pz = melden.schwelle()
+    if deckel and k >= pz / 100 * deckel and not d.get("gewarnt"):
+        db.update_project_data(p["id"], gewarnt=time.time())
+        t = f"{pz} % des Kostendeckels erreicht ({k:.2f} von {deckel:.2f} €) – bei 100 % löscht die Automatik den Server samt Daten"
+        db.add_log(p["id"], "⚠ " + t)
+        melden.melden("deckel80", f"Server „{p['name']}“: {pz} % des Kostendeckels", f"Cloud-Server „{p['name']}“: {t}.")
+    _, sperre, grund = kostenrechnung.vorschau(d)
+    morgen = (dt.date.today() + dt.timedelta(days=1))
+    if sperre and sperre <= morgen and d.get("vortag_gewarnt") != str(sperre):
+        db.update_project_data(p["id"], vortag_gewarnt=str(sperre))
+        t = f"Morgen ({sperre.strftime('%d.%m.%Y')}) greift die Kostensperre ({grund}) – dann löscht die Automatik den Server samt Daten"
+        db.add_log(p["id"], "⚠ " + t)
+        melden.melden("vortag", f"Server „{p['name']}“ wird morgen gelöscht", f"Cloud-Server „{p['name']}“: {t}.\n"
+                      "Verschieben: in der Deploy-Automatik beim Server Kostendeckel oder Löschdatum ändern.")
+
+
+def _zugaenge_pruefen():
+    """Stündlich: gehen die Tokens der Anbieter, bei denen Server laufen? Sonst kann die Kostensperre nicht löschen – einmal melden."""
+    arten = {p["data"].get("anbieter") for p in db.projects()
+             if p["data"].get("kind") == "server" and p["data"].get("cloud_id") and not p["data"].get("geloescht")}
+    for art in arten & set(cloud.ANBIETER):
+        cls, name, key = cloud.ANBIETER[art]
+        try:
+            cls(db.get_setting(key)).typen()
+            fehler = ""
+        except ApiError as ex:
+            fehler = str(ex)
+        alt = db.get_setting(f"zugang_gestoert_{art}")
+        if fehler and not alt:
+            melden.melden("zugang", f"Zugang zu {name} gestört", f"Das Token für {name} funktioniert nicht mehr: {fehler}\n"
+                          "Solange kann die Kostensperre die Server dort nicht löschen. In der Deploy-Automatik unter Zugänge ersetzen.")
+        db.set_setting(f"zugang_gestoert_{art}", fehler)
+
+
 def waechter(intervall=60):
     """Kostendeckel und Ablaufdatum der Cloud-Server: Warnung bei 80 %, bei 100 % bzw. Ablauf löschen (nur das stoppt die Kosten)."""
     def loop():
+        n = 0
         while True:
             try:
+                if n % max(1, 3600 // intervall) == 0:
+                    _zugaenge_pruefen()
+                n += 1
                 for p in db.projects():
                     d = p["data"]
                     if d.get("kind") != "server" or not d.get("cloud_id") or d.get("geloescht"):
@@ -362,10 +407,8 @@ def waechter(intervall=60):
                     abgelaufen = d.get("ablauf") and time.strftime("%Y-%m-%d") > d["ablauf"]
                     if (deckel and k >= deckel) or abgelaufen:
                         server_loeschen(p["id"], "Ablaufdatum erreicht" if abgelaufen else f"Kostendeckel {deckel:.2f} € erreicht")
-                    elif deckel and k >= 0.8 * deckel and not d.get("gewarnt"):
-                        db.update_project_data(p["id"], gewarnt=time.time())
-                        db.add_log(p["id"], f"⚠ 80 % des Kostendeckels erreicht ({k:.2f} von {deckel:.2f} €) – "
-                                            "bei 100 % löscht die Automatik den Server samt Daten")
+                    else:
+                        _vorwarnen(p, d, k, deckel)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
             time.sleep(intervall)

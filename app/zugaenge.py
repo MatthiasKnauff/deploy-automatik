@@ -7,7 +7,7 @@ import time
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from . import cloud, db
+from . import cloud, db, melden
 from .clients import ApiError, GitHub, Portainer, ProxyManager
 from .main import login_required
 
@@ -129,7 +129,10 @@ def zugaenge():
     pxs = {x["id"]: x for x in db.proxies()}
     servers = [{**s, "stand": st.get(f"server:{s['id']}")} for s in db.servers()]
     proxies = [{**x, "stand": st.get(f"proxy:{x['id']}")} for x in pxs.values()]
-    return render_template("zugaenge.html", cloud_z=cloud_z, gh=gh, servers=servers, proxies=proxies, pxs=pxs, jetzt=time.time())
+    mail = {k: db.get_setting(k) for k in melden.FELDER}
+    mail.update(kennwort=bool(db.get_setting("smtp_kennwort")), stand=st.get("smtp"), prozent=melden.schwelle(),
+                anlaesse=[(a, t.format(p=melden.schwelle()), melden.an(a)) for a, t in melden.ANLAESSE])
+    return render_template("zugaenge.html", cloud_z=cloud_z, gh=gh, servers=servers, proxies=proxies, pxs=pxs, jetzt=time.time(), mail=mail)
 
 
 @bp.post("/zugaenge/pruefen")
@@ -187,3 +190,27 @@ def entfernen():
     db.set_setting("zugang_stand", json.dumps(s))
     flash("Zugang entfernt. Beim Anbieter gilt das Token weiter, bis du es dort löschst.", "ok")
     return redirect(url_for("zugaenge.zugaenge"))
+
+
+@bp.post("/zugaenge/mail")
+@login_required
+def mail():
+    f = request.form
+    for k in melden.FELDER:
+        db.set_setting(k, f.get(k, "").strip())
+    if f.get("smtp_kennwort"):
+        db.set_setting("smtp_kennwort", f["smtp_kennwort"])
+    db.set_setting("meldung_aus", ",".join(a for a, _ in melden.ANLAESSE if f.get(f"an_{a}") != "1"))
+    db.set_setting("meldung_prozent", f.get("prozent", "").strip() or "80")   # danach auf 10–99 begrenzt
+    db.set_setting("meldung_prozent", str(melden.schwelle()))
+    if f.get("test"):
+        try:
+            melden.senden("Testmail", "So kommen die Warnungen der Kostensperre an.")
+            _merken("smtp", True, f"Testmail an {db.get_setting('smtp_an')} verschickt")
+            flash(f"Gespeichert – Testmail an {db.get_setting('smtp_an')} verschickt.", "ok")
+        except Exception as ex:  # noqa: BLE001 – jede Störung des Mailservers zeigen
+            _merken("smtp", False, str(ex))
+            flash(f"Gespeichert, aber die Testmail ging nicht: {ex}", "fehler")
+    else:
+        flash("Gespeichert.", "ok")
+    return redirect(url_for("zugaenge.zugaenge") + "#mail")
