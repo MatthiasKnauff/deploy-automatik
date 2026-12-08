@@ -116,3 +116,15 @@ details.ordner > summary:hover .umbenennen, .umbenennen:focus-within { opacity: 
 .build.grün { color: var(--ok); }
 .build.rot { color: var(--err); }
 .build.läuft { color: var(--wait); }
+
+.balken { height: 6px; background: #eeede8; border-radius: 3px; margin-top: 4px; width: 120px; overflow: hidden; }
+.balken span { display: block; height: 6px; background: var(--accent); }
+.wahl { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 8px; }
+.wahl label { display: block; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); cursor: pointer; font-size: 14px; }
+.wahl label:has(input:checked) { border: 2px solid var(--accent); background: var(--accent-2); }
+.wahl input { width: auto; margin-right: 6px; }
+.skript { background: #1f2328; color: #e9f0f6; padding: 12px 14px; border-radius: 6px; font: 13px ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
+.warn { padding: 10px 12px; background: var(--wait-bg); color: #5d470b; border-radius: 6px; font-size: 14px; }
+.info { padding: 10px 12px; background: var(--accent-2); border-radius: 6px; font-size: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; }
+@media (max-width: 760px) { .grid3 { grid-template-columns: 1fr; } }

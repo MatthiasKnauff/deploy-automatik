@@ -22,10 +22,10 @@
 {% set I_GLOBE = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18"/></svg>' %}
 {% set I_SHIELD = '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>' %}
 <div class="chips">
-  <div class="chipgroup"><span class="chiplabel">GitHub</span>
+  <div class="chipgroup"><span class="chiplabel">{{ 'Bauportal' if d.kind == 'buero' else 'GitHub' }}</span>
     {{ chip(links.repo, I_CODE, "Repository", "gh") }}{{ chip(links.actions, I_PIPE, "Pipeline", "gh") }}
   </div>
-  {% for w, label, cls in [('test', 'Test', 'test'), ('prod', 'Produktiv', 'prod')] %}{% if links[w] %}
+  {% for w, label, cls in [('test', 'Test', 'test'), ('prod', 'Produktiv', 'prod'), ('partner', 'Partnerportal', 'prod')] %}{% if links[w] %}
   <div class="chipgroup"><span class="chiplabel {{ cls }}">{{ label }}</span>
     {{ chip(links[w], I_GLOBE, "App öffnen", cls) }}
     {% if links[w ~ '_stack'] %}{{ chip(links[w ~ '_stack'], I_STACK, "Portainer-Stack", "pt") }}{% endif %}
@@ -40,7 +40,19 @@
   <span class="muted">· {{ build.titel }}{% if build.sha %} ({{ build.sha }}){% endif %} · <span data-zeit="{{ build.wann }}"></span></span></p>
 <script>document.querySelectorAll('[data-zeit]').forEach(e => { const d = new Date(e.dataset.zeit); if (!isNaN(d)) e.textContent = d.toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'}); });</script>
 {% endif %}
-{% if links.release %}
+{% if start %}
+<div class="panel">
+  <div class="row"><div><strong>Übergabe ans Büro</strong><br>
+    <span class="small">Adresse <a href="https://{{ d.prod.domain }}" target="_blank" rel="noopener">{{ d.prod.domain }}</a> · Anmeldename <code>{{ d.admin }}</code> · Startkennwort <code>{{ start }}</code></span><br>
+    <span class="muted small">Beim ersten Anmelden setzt das Büro ein eigenes Kennwort. Das Startkennwort gibst du selbst weiter (nicht per Mail aus der Automatik).</span></div>
+    <span class="spacer"></span>
+    <a class="btn secondary" href="/projekt/{{ p.id }}/uebergabe" target="_blank">Übergabeblatt (ohne Kennwort)</a>
+    <form method="post" action="/projekt/{{ p.id }}/gesehen"><button class="secondary">Gesehen – ausblenden</button></form></div>
+</div>
+{% endif %}
+{% if d.kind == 'buero' %}
+<p class="small muted" style="margin:-8px 0 14px">Läuft mit den Freigaben von {{ d.owner }}/{{ d.quelle }} – aktuell {{ links.current or '–' }}. Neue Versionen kommen mit deiner nächsten Freigabe des Bauportals.</p>
+{% elif links.release %}
 <div class="panel row">
   <div>
     <strong>Freigabe für den Produktivserver</strong><br>
@@ -69,6 +81,7 @@
       <table class="small">
         <tr><th></th><th>Server</th><th>Port</th><th>Domain</th><th>Abfrage</th><th>Datenordner</th></tr>
         {% if d.test %}<tr><td class="tag-test">Test</td><td>{{ d.test.server_name }}</td><td>{{ d.test.host_port }}</td><td>{{ d.test.domain or '–' }}</td><td>{% set n = d.test.poll if d.test.poll is defined else 1 %}{{ ('alle ' ~ n ~ ' Min.') if n else 'aus' }}</td><td>{{ d.test.data_path or '–' }}</td></tr>{% endif %}
+        {% if d.partner %}<tr><td class="tag-prod">Partner</td><td>{{ d.partner.server_name }}</td><td>{{ d.partner.host_port }}</td><td>{{ d.partner.domain }}</td><td>alle {{ d.partner.poll }} Min.</td><td>–</td></tr>{% endif %}
         <tr><td class="tag-prod">Produktiv</td><td>{{ d.prod.server_name }}</td><td>{{ d.prod.host_port }}</td><td>{{ d.prod.domain or '–' }}</td><td>{% set n = d.prod.poll if d.prod.poll is defined else 1 %}{{ ('alle ' ~ n ~ ' Min.') if n else 'aus' }}</td><td>{{ d.prod.data_path or '–' }}</td></tr>
       </table>
       <p class="small muted" style="margin-bottom:0">{{ TEMPLATES[d.template] }}{% if d.container_port %} · Container-Port {{ d.container_port }}{% endif %}{% if d.volume_path %} · Daten in {{ d.volume_path }}{% endif %} · {{ 'privat' if d.private else 'öffentlich' }}</p>
@@ -82,7 +95,7 @@
 
 <div class="row">
 <a class="btn secondary" href="/projekt/{{ p.id }}/bearbeiten">Einstellungen bearbeiten</a>
-{% if d.kind != 'self' %}<a class="btn secondary" href="/projekt/{{ p.id }}/umziehen">Umziehen …</a>{% endif %}
+{% if d.kind not in ('self', 'buero') %}<a class="btn secondary" href="/projekt/{{ p.id }}/umziehen">Umziehen …</a>{% endif %}
 {% if d.kind != 'self' %}<a class="btn secondary" href="/projekt/{{ p.id }}/zugang">Zugang setzen …</a>{% endif %}
 <a class="btn danger" href="/projekt/{{ p.id }}/loeschen" style="border:1px solid #e7c3c0;background:#fff;color:var(--err)">Löschen …</a>
 </div>

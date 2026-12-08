@@ -1,0 +1,286 @@
+"""Seiten für „Neues Büro“, „Server vorbereiten“, die Kostensperre und die Einstellungen Cloud & DNS."""
+import re
+import secrets
+import time
+
+from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for
+
+from . import buero, cloud, db, runner
+from .clients import ApiError, Portainer
+from .main import _alle_ordner, _slugify, login_required
+
+bp = Blueprint("buero", __name__)
+PORT_AB = 8100
+
+
+def _freier_port(srv):
+    try:
+        belegt = set(Portainer(srv["url"], srv["api_key"], srv["verify_tls"]).used_ports(srv["endpoint_id"]))
+    except Exception:  # noqa: BLE001
+        belegt = set()
+    for p in db.projects():
+        for w in ("test", "prod"):
+            e = p["data"].get(w) or {}
+            if e.get("server_id") == srv["id"]:
+                belegt.add(int(e.get("host_port") or 0))
+    port = PORT_AB
+    while port in belegt:
+        port += 1
+    return port
+
+
+def _ziel(srv, slug, port, domain, env):
+    return {"server_id": srv["id"], "server_name": srv["name"], "host": srv["host"], "host_port": port, "domain": domain,
+            "env": env, "poll": 5, "volume_name": "", "data_path": "", "stack_name": slug, "stack_type": "git"}
+
+
+# ------------------------------------------------------------------ Neues Büro
+@bp.route("/buero/neu", methods=["GET", "POST"])
+@login_required
+def buero_neu():
+    servers = db.servers()
+    if not servers or not db.get_setting("github_token"):
+        flash("Bitte zuerst GitHub und einen Server einrichten (oder „Server vorbereiten“).", "fehler")
+        return redirect(url_for("buero.server_neu") if db.get_setting("github_token") else url_for("settings"))
+    f = request.form
+    if request.method == "POST":
+        fehler = []
+        name, kurz = f.get("name", "").strip(), f.get("kurzname", "").strip()
+        slug = _slugify(f.get("slug") or ("bp-" + name))[:40]
+        dom = re.sub(r"^https?://", "", f.get("domain", "").strip().lower()).rstrip("/")
+        srv = db.server(int(f.get("server") or 0))
+        admin, kw = f.get("admin_name", "").strip().lower(), f.get("admin_pw", "")
+        if not name or not slug:
+            fehler.append("Name des Büros angeben.")
+        if not srv:
+            fehler.append("Server wählen.")
+        if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", dom):
+            fehler.append("Adresse (Domain) angeben, z. B. bauportal.buero.de.")
+        if not admin or len(kw) < 10:
+            fehler.append("Erstes Konto: Anmeldename und Kennwort (mindestens 10 Zeichen).")
+        if any(p["slug"] == slug for p in db.projects()):
+            fehler.append(f"Den Namen {slug} gibt es schon.")
+        tunnel = f.get("dateiserver") == "tunnel"
+        wg, dsip = "", f.get("dateiserver_ip", "").strip()
+        if tunnel:
+            datei = request.files.get("wg")
+            text = datei.read().decode("utf-8", "replace") if datei and datei.filename else ""
+            if "[Interface]" not in text or "[Peer]" not in text or "Endpoint" not in text:
+                fehler.append("WireGuard-Datei aus der FRITZ!Box fehlt oder ist unvollständig (Einzelnes Gerät verbinden).")
+            if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", dsip):
+                fehler.append("IP-Adresse des Dateiservers im Büro angeben.")
+            import base64
+            wg = base64.b64encode(text.encode()).decode()
+        try:
+            port = int(f.get("port") or 0) or (_freier_port(srv) if srv else 0)
+        except ValueError:
+            port = 0
+        if not 1 <= port <= 65535:
+            fehler.append("Port ungültig.")
+        if fehler:
+            for x in fehler:
+                flash(x, "fehler")
+            return render_template("buero_neu.html", servers=servers, f=f, pw=kw or cloud.kennwort(20), alle_ordner=_alle_ordner())
+        env = {"INSTANZ": slug, "DB_PASSWORT": secrets.token_urlsafe(24), "BAUPORTAL_URL": f"https://{dom}", "OFFICE_HOST": dom}
+        if tunnel:
+            env.update(WG_KONFIG=wg, DATEISERVER_IP=dsip)
+        einmal = {"NOTFALL_ANMELDENAME": admin, "NOTFALL_KENNWORT": kw, "NOTFALL_VORLAEUFIG": "1",
+                  "BUERO_NAME": name, "BUERO_KURZNAME": kurz}
+        if f.get("sich_freigabe", "").strip():
+            einmal.update(SICHERUNG_FREIGABE=f["sich_freigabe"].strip(), SICHERUNG_BENUTZER=f.get("sich_benutzer", "").strip(),
+                          SICHERUNG_KENNWORT=f.get("sich_kennwort", ""))
+        o, n = buero.quelle().split("/", 1)
+        data = {"kind": "buero", "name": name, "slug": slug, "owner": o, "quelle": n, "template": "buero", "private": False,
+                "ordner": f.get("ordner", "").strip()[:60], "admin": admin, "dateiserver": "tunnel" if tunnel else "netz",
+                "prod": _ziel(srv, slug, port, dom, env), "test": None,
+                "clone_url": f"https://github.com/{o}/{n}.git", "repo_url": f"https://github.com/{o}/{n}"}
+        geheim = {"prod": einmal, "start": kw}
+        if f.get("test") == "1":
+            tsrv = db.server(int(f.get("test_server") or srv["id"])) or srv
+            tdom = re.sub(r"^https?://", "", f.get("test_domain", "").strip().lower()).rstrip("/")
+            tport = _freier_port(tsrv) if tsrv["id"] != srv["id"] else max(port, _freier_port(tsrv)) + 1
+            tenv = {**env, "INSTANZ": slug + "-test", "DB_PASSWORT": secrets.token_urlsafe(24),
+                    "BAUPORTAL_URL": f"https://{tdom}" if tdom else "", "OFFICE_HOST": tdom}
+            data["test"] = _ziel(tsrv, slug + "-test", tport, tdom, tenv)
+            geheim["test"] = {k: v for k, v in einmal.items() if not k.startswith("SICHERUNG_")}   # Testserver legt nichts ab
+        pdom = re.sub(r"^https?://", "", f.get("partner_domain", "").strip().lower()).rstrip("/")
+        if f.get("partner") == "1" and pdom:
+            pport = max(port, data["test"]["host_port"] if data["test"] and data["test"]["server_id"] == srv["id"] else 0, _freier_port(srv)) + 1
+            data["partner"] = {**_ziel(srv, slug + "-partner", pport, pdom,
+                                       {"INSTANZ": slug + "-partner", "DB_PASSWORT": secrets.token_urlsafe(24), "ADRESSE": f"https://{pdom}"}),
+                               "volume_name": slug + "-partner", "ref": "refs/heads/deploy-prod", "compose_file": "partnerportal.yml"}
+        pid = db.create_project(name, slug, data, buero.buero_schritte(bool(data["test"]), bool(data.get("partner"))))
+        buero.geheim_setzen(pid, geheim)
+        db.add_log(pid, f"Büro angelegt: {slug} auf {srv['name']} (Port {port}, {dom})")
+        runner.start(pid)
+        return redirect(url_for("project", pid=pid))
+    return render_template("buero_neu.html", servers=servers, f=f, pw=cloud.kennwort(20), alle_ordner=_alle_ordner(),
+                           ports={s["id"]: None for s in servers})
+
+
+@bp.get("/api/freier-port")
+@login_required
+def freier_port():
+    srv = db.server(int(request.args.get("server") or 0))
+    return jsonify(port=_freier_port(srv) if srv else None, public=(srv or {}).get("public", ""))
+
+
+@bp.post("/projekt/<int:pid>/gesehen")
+@login_required
+def gesehen(pid):
+    g = buero.geheim(pid)
+    g.pop("start", None)
+    buero.geheim_setzen(pid, g)
+    db.add_log(pid, "Startkennwort ausgeblendet (gesehen)")
+    return redirect(url_for("project", pid=pid))
+
+
+@bp.get("/projekt/<int:pid>/uebergabe")
+@login_required
+def uebergabe(pid):
+    p = db.project(pid)
+    if not p or p["data"].get("kind") != "buero":
+        abort(404)
+    return render_template("uebergabe.html", p=p, d=p["data"])
+
+
+# ------------------------------------------------------------ Server vorbereiten
+@bp.route("/server-vorbereiten", methods=["GET", "POST"])
+@login_required
+def server_neu():
+    f = request.form
+    tokens = {k: bool(db.get_setting(v[2])) for k, v in cloud.ANBIETER.items()}
+    if request.method == "POST":
+        art = f.get("anbieter", "eigen")
+        name = _slugify(f.get("name", ""))[:40]
+        fehler = []
+        if not name:
+            fehler.append("Namen für den Server angeben.")
+        if art != "eigen" and not tokens.get(art):
+            fehler.append("Für diesen Anbieter fehlt das Token (Einstellungen → Cloud & DNS).")
+        ip = f.get("ip", "").strip()
+        if art == "eigen" and not ip:
+            fehler.append("IP-Adresse des Servers angeben.")
+        try:
+            deckel = float((f.get("deckel") or "0").replace(",", ".") or 0)
+        except ValueError:
+            deckel = -1
+            fehler.append("Kostendeckel ungültig.")
+        typ = None
+        if art != "eigen" and tokens.get(art):
+            try:
+                typ = next((t for t in cloud.ANBIETER[art][0](db.get_setting(cloud.ANBIETER[art][2])).typen()
+                            if f"{t['name']}|{t['ort']}" == f.get("typ")), None)
+            except ApiError as ex:
+                fehler.append(str(ex))
+            if not typ:
+                fehler.append("Größe und Standort wählen.")
+        if fehler:
+            for x in fehler:
+                flash(x, "fehler")
+            return render_template("server_neu.html", f=f, tokens=tokens)
+        data = {"kind": "server", "name": f.get("name", "").strip() or name, "slug": "server-" + name, "owner": "",
+                "anbieter": art, "ip": ip if art == "eigen" else "", "public": f.get("public", "").strip() or ip,
+                "le_email": f.get("le_email", "").strip(), "deckel": deckel if art != "eigen" else 0,
+                "ablauf": f.get("ablauf", "").strip() if art != "eigen" else "",
+                "typ": typ["name"] if typ else "", "ort": typ["ort"] if typ else "", "stunde": typ["stunde"] if typ else 0,
+                "monat": typ["monat"] if typ else 0, "template": "server", "ordner": "Server",
+                "link": secrets.token_urlsafe(18) if art == "eigen" else "", "link_bis": time.time() + 86400}
+        pid = db.create_project(data["name"], data["slug"], data, buero.SERVER_SCHRITTE)
+        mail = data["le_email"] or "admin@bauportal.invalid"
+        buero.geheim_setzen(pid, {"portainer_pw": cloud.kennwort(), "npm_email": mail, "npm_pw": cloud.kennwort()})
+        db.add_log(pid, f"Server „{data['name']}“ wird vorbereitet ({cloud.ANBIETER[art][1] if art != 'eigen' else 'eigener Server'})")
+        runner.start(pid)
+        return redirect(url_for("project", pid=pid))
+    return render_template("server_neu.html", f=f, tokens=tokens)
+
+
+@bp.get("/api/cloud/typen")
+@login_required
+def cloud_typen():
+    art = request.args.get("anbieter", "")
+    if art not in cloud.ANBIETER or not db.get_setting(cloud.ANBIETER[art][2]):
+        return jsonify(ok=False, error="Kein Token für diesen Anbieter")
+    try:
+        return jsonify(ok=True, typen=cloud.ANBIETER[art][0](db.get_setting(cloud.ANBIETER[art][2])).typen())
+    except ApiError as ex:
+        return jsonify(ok=False, error=str(ex))
+
+
+@bp.get("/s/<token>/einrichten.sh")
+def skript_link(token):
+    """Einmal-Link für das Einrichtungsskript eines eigenen Servers (24 Stunden, einmal abrufbar, ohne Anmeldung)."""
+    for p in db.projects():
+        d = p["data"]
+        if d.get("kind") == "server" and d.get("link") and secrets.compare_digest(d["link"], token):
+            if time.time() > d.get("link_bis", 0):
+                abort(410)
+            db.update_project_data(p["id"], link="")
+            db.add_log(p["id"], f"Einrichtungsskript abgerufen von {request.remote_addr}")
+            g = buero.geheim(p["id"])
+            return cloud.skript(g["portainer_pw"], g["npm_email"], g["npm_pw"]), 200, {"Content-Type": "text/x-shellscript"}
+    abort(404)
+
+
+@bp.post("/projekt/<int:pid>/neuer-link")
+@login_required
+def neuer_link(pid):
+    db.update_project_data(pid, link=secrets.token_urlsafe(18), link_bis=time.time() + 86400)
+    return redirect(url_for("project", pid=pid))
+
+
+@bp.post("/projekt/<int:pid>/server-loeschen")
+@login_required
+def cloud_loeschen(pid):
+    p = db.project(pid)
+    if not p or request.form.get("bestaetigung", "").strip() != p["data"].get("name"):
+        flash("Zum Löschen den Namen des Servers eintippen.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    try:
+        buero.server_loeschen(pid, "von Hand")
+        flash("Cloud-Server gelöscht – es fallen keine Kosten mehr an.", "ok")
+    except ApiError as ex:
+        flash(str(ex), "fehler")
+    return redirect(url_for("project", pid=pid))
+
+
+@bp.post("/projekt/<int:pid>/kostensperre")
+@login_required
+def kostensperre(pid):
+    f = request.form
+    try:
+        deckel = float((f.get("deckel") or "0").replace(",", ".") or 0)
+    except ValueError:
+        flash("Kostendeckel ungültig.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    db.update_project_data(pid, deckel=deckel, ablauf=f.get("ablauf", "").strip(), gewarnt=None)
+    db.add_log(pid, f"Kostensperre: {deckel:.2f} €" + (f", spätestens {f['ablauf']}" if f.get("ablauf") else "") if deckel else "Kostensperre aus")
+    return redirect(url_for("project", pid=pid))
+
+
+# ------------------------------------------------------------------ Einstellungen
+@bp.post("/einstellungen/cloud")
+@login_required
+def einstellungen_cloud():
+    f = request.form
+    for k in ("hcloud_token", "do_token", "cloudflare_token"):
+        if f.get(k, "").strip():
+            db.set_setting(k, f[k].strip())
+        if f.get(k + "_weg"):
+            db.set_setting(k, "")
+    db.set_setting("buero_quelle", f.get("buero_quelle", "").strip() or buero.QUELLE)
+    teile = []
+    for k, (cls, name, key) in cloud.ANBIETER.items():
+        if db.get_setting(key):
+            try:
+                cls(db.get_setting(key)).typen()
+                teile.append(f"{name} verbunden")
+            except ApiError as ex:
+                teile.append(f"{name}: {ex}")
+    if db.get_setting("cloudflare_token"):
+        try:
+            teile.append(f"Cloudflare: {len(cloud.Cloudflare(db.get_setting('cloudflare_token')).zonen())} Zonen")
+        except ApiError as ex:
+            teile.append(f"Cloudflare: {ex}")
+    flash("Gespeichert. " + " · ".join(teile), "ok")
+    return redirect(url_for("settings"))

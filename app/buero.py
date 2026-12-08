@@ -1,0 +1,277 @@
+"""Neues Büro (Bauportal aus deinen Freigaben) und Server vorbereiten (eigener Server oder Cloud mit Kostendeckel).
+
+Büro: kein eigenes Repository – der Stack holt die fertige Compose-Datei aus dem Zweig deploy-prod (bzw. deploy-test) des
+Bauportals; jede Freigabe erreicht so alle Büros. Einmalige Werte (erstes Admin-Konto, Büroname, Datensicherung) gehen nur für
+den ersten Start in den Stack und werden danach wieder herausgenommen; sie liegen bis dahin verschlüsselt in den Einstellungen.
+"""
+import json
+import math
+import secrets
+import threading
+import time
+import traceback
+
+from . import cloud, db, runner
+from .clients import ApiError, GitHub, Portainer, ProxyManager, interval_of
+from .runner import Skip, Wait
+
+QUELLE = "MatthiasKnauff/bauportal-neu"
+IMAGES = ["", "-dateidienst", "-ifcdienst", "-druckdienst", "-kidienst", "-tunnel"]
+EINMALIG = ("NOTFALL_ANMELDENAME", "NOTFALL_KENNWORT", "BUERO_NAME", "BUERO_KURZNAME",
+            "SICHERUNG_FREIGABE", "SICHERUNG_BENUTZER", "SICHERUNG_KENNWORT")
+EINRICHTEN_WARTEN = 900   # erster Start: Images laden, Datenbank anlegen
+SERVER_WARTEN = 30 * 60   # neuer Server: Docker installieren, Portainer und Proxy Manager starten
+
+
+def quelle():
+    return (db.get_setting("buero_quelle") or QUELLE).strip()
+
+
+def geheim(pid):
+    try:
+        return json.loads(db.get_setting(f"geheim_{pid}") or "{}")
+    except ValueError:
+        return {}
+
+
+def geheim_setzen(pid, werte):
+    db.set_setting(f"geheim_{pid}", json.dumps(werte) if werte else "")
+
+
+# ================================================================== Büro
+def buero_schritte(mit_test, mit_partner=False):
+    s = [("b_pruefen", "Vorabprüfung (Server, Port, Domain, Images)")]
+    for w, label in ([("test", "Testserver")] if mit_test else []) + [("prod", "Produktivserver")]:
+        s += [(f"b_dns_{w}", f"{label}: DNS-Eintrag"),
+              (f"b_stack_{w}", f"{label}: Bauportal-Stack anlegen"),
+              (f"{w}_proxy", f"{label}: Proxy-Host mit SSL anlegen"),
+              (f"b_einr_{w}", f"{label}: erster Start und Einrichtung")]
+    if mit_partner:
+        s += [("b_dns_partner", "Partnerportal: DNS-Eintrag"),
+              ("b_stack_partner", "Partnerportal: Stack anlegen"),
+              ("partner_proxy", "Partnerportal: Proxy-Host mit SSL anlegen")]
+    return s
+
+
+def step_pruefen(c):
+    probleme = []
+    for w in runner._which(c):
+        label = "Test" if w == "test" else "Produktiv"
+        e, srv = c.env(w)
+        try:
+            pt, ep = c.portainer(srv), srv["endpoint_id"]
+            if pt.find_stack(e["stack_name"], ep) and not c.p.get(f"{w}_stack_id"):
+                probleme.append(f"{label}: Stack {e['stack_name']} gibt es auf {srv['name']} schon.")
+            besitzer = pt.used_ports(ep).get(int(e["host_port"]))
+            if besitzer and not c.p.get(f"{w}_stack_id"):
+                probleme.append(f"{label}: Port {e['host_port']} auf {srv['name']} ist von „{besitzer}“ belegt.")
+            if pt.volume(ep, e["stack_name"]) and not c.p.get(f"{w}_stack_id"):
+                probleme.append(f"{label}: Volume {e['stack_name']} gibt es auf {srv['name']} schon – fremde Daten.")
+        except ApiError as ex:
+            probleme.append(f"{label}: {ex}")
+        if e.get("domain"):
+            try:
+                if c.npm(srv).find_host(e["domain"]) and not c.p.get(f"{w}_proxy_id"):
+                    probleme.append(f"{label}: {e['domain']} ist im Proxy Manager schon vergeben.")
+            except ApiError as ex:
+                probleme.append(f"{label}: {ex}")
+    owner, name = quelle().split("/", 1)
+    gh = c.gh
+    for zweig in sorted({runner._ref(c, w).rsplit("/", 1)[-1] for w in runner._which(c)}):
+        if not gh.branch_exists(owner, name, zweig):
+            probleme.append(f"{owner}/{name} hat noch keinen Zweig {zweig} (erst einmal bauen bzw. freigeben).")
+    for teil in IMAGES:
+        r = gh._req("GET", f"/users/{owner}/packages/container/{name}{teil}", ok=(200, 404))
+        if r.status_code == 200 and r.json().get("visibility") != "public":
+            probleme.append(f"Image ghcr.io/{owner.lower()}/{name}{teil} ist privat – in GitHub unter Packages → "
+                            f"{name}{teil} → Package settings auf „Public“ stellen (Büro-Server bekommen keinen Zugang zu deinem Konto).")
+    if probleme:
+        raise ApiError(" · ".join(probleme))
+    return f"Quelle {owner}/{name}, Images öffentlich"
+
+
+def _dns(c, w):
+    e, srv = c.env(w)
+    dom = e.get("domain")
+    if not dom:
+        raise Skip("keine Domain")
+    ip = (srv.get("public") or "").strip()
+    if ip and cloud.zeigt_auf(dom) == [ip]:
+        return f"{dom} zeigt auf {ip}"
+    if ip and not c.p.get(f"{w}_dns_gesetzt"):
+        text = cloud.dns_setzen(db.get_setting, dom, ip)
+        if text:
+            c.save(**{f"{w}_dns_gesetzt": True})
+            c.log(f"DNS: {text}")
+    jetzt = cloud.zeigt_auf(dom)
+    if jetzt and (not ip or ip in jetzt):
+        return f"{dom} zeigt auf {', '.join(jetzt)}"
+    ziel = ip or "die öffentliche IP-Adresse des Servers (bzw. deines Anschlusses, wenn der Server im Büro steht)"
+    raise Wait(f"Beim DNS-Anbieter der Domain einen A-Eintrag „{dom}“ → {ziel} anlegen (TTL 300). "
+               f"Die Automatik prüft jede Minute und macht dann weiter." + (f" Zeigt jetzt auf {', '.join(jetzt)}." if jetzt else ""))
+
+
+def _stack(c, w):
+    key = f"{w}_stack_id"
+    if c.p.get(key):
+        raise Skip("schon angelegt")
+    e, srv = c.env(w)
+    pt = c.portainer(srv)
+    env = {**runner._stack_env(e), **geheim(c.pid).get(w, {})}
+    st = pt.create_git_stack(srv["endpoint_id"], e["stack_name"], c.p["clone_url"], runner._ref(c, w), env, None,
+                             interval_of(e), e.get("compose_file") or "docker-compose.yml")
+    c.save(**{key: st.get("Id"), f"{w}_einr_seit": int(time.time()) - 5})
+    return f"Stack {e['stack_name']} auf {srv['name']} (Port {e['host_port']}, {runner._poll_text(e)})"
+
+
+def _einrichtung(c, w):
+    """Erster Start: auf die Meldungen der App warten, dann ohne die einmaligen Werte neu starten."""
+    e, srv = c.env(w)
+    pt = c.portainer(srv)
+    seit = c.p.get(f"{w}_einr_seit") or int(time.time()) - 60
+    einmal = geheim(c.pid).get(w, {})
+    if not einmal:
+        raise Skip("nichts einzurichten")
+    ende, zeilen = time.time() + EINRICHTEN_WARTEN, []
+    while time.time() < ende:
+        zeilen = [z.strip() for z in pt.project_logs(srv["endpoint_id"], e["stack_name"], since=seit).splitlines()
+                  if "Notfallzugang" in z or "Einrichtung:" in z or "läuft auf Port" in z]
+        if any("läuft auf Port" in z for z in zeilen):
+            break
+        time.sleep(10)
+    runner._redeploy(c, w, runner._stack_env(e))   # immer ohne die einmaligen Werte weiter – auch wenn etwas fehlt
+    rest = geheim(c.pid)
+    rest.pop(w, None)
+    geheim_setzen(c.pid, rest)
+    for z in zeilen:
+        for k in ("Notfallzugang", "Einrichtung:"):
+            if k in z:
+                c.log(z[z.index(k):])
+    if not any("läuft auf Port" in z for z in zeilen):
+        raise ApiError(f"Das Bauportal hat sich nach {EINRICHTEN_WARTEN // 60} Minuten nicht gemeldet – Protokoll des Stacks "
+                       f"{e['stack_name']} in Portainer ansehen. Die einmaligen Werte sind wieder heraus; das Admin-Konto "
+                       "lässt sich mit „Zugang setzen …“ nachholen.")
+    if not any("Notfallzugang" in z and "gesetzt" in z for z in zeilen):
+        raise ApiError("Das Bauportal läuft, hat das Admin-Konto aber nicht gemeldet – mit „Zugang setzen …“ nachholen.")
+    return f"läuft, Admin-Konto „{einmal.get('NOTFALL_ANMELDENAME', '')}“ eingerichtet – einmalige Werte wieder aus dem Stack"
+
+
+# ============================================================= Server
+SERVER_SCHRITTE = [
+    ("sv_anlegen", "Server anlegen (Cloud) bzw. Einrichtungsskript ausführen"),
+    ("sv_bereit", "Warten, bis Docker, Portainer und Proxy Manager laufen"),
+    ("sv_eintragen", "Portainer-Schlüssel anlegen, Proxy Manager anmelden, Server eintragen"),
+]
+
+
+def _anbieter(c):
+    cls, _, key = cloud.ANBIETER[c.p["anbieter"]]
+    token = db.get_setting(key)
+    if not token:
+        raise ApiError(f"Kein Zugangstoken für {cloud.ANBIETER[c.p['anbieter']][1]} in den Einstellungen.")
+    return cls(token)
+
+
+def step_sv_anlegen(c):
+    g = geheim(c.pid)
+    if c.p["anbieter"] == "eigen":
+        return f"Skript auf {c.p['ip']} ausführen (steht oben) – die Automatik wartet darauf"
+    if c.p.get("cloud_id"):
+        raise Skip("schon angelegt")
+    api = _anbieter(c)
+    fw = api.firewall(f"{c.p['slug']}-firewall", cloud.eigene_ip())
+    s = api.anlegen(c.p["slug"], c.p["typ"], c.p["ort"], cloud.skript(g["portainer_pw"], g["npm_email"], g["npm_pw"]), fw)
+    c.save(cloud_id=s["id"], firewall_id=fw, ip=s["ip"], seit=time.time())
+    return f"{cloud.ANBIETER[c.p['anbieter']][1]}: {c.p['typ']} in {c.p['ort']} angelegt" + (f", IP {s['ip']}" if s["ip"] else "") + \
+        (" · Firewall: nur 80/443 offen, Portainer und Proxy-Manager-Verwaltung nur für die Automatik" if fw else "")
+
+
+def step_sv_bereit(c):
+    if not c.p.get("ip"):
+        s = _anbieter(c).server(c.p["cloud_id"])
+        ip = ((s or {}).get("public_net") or {}).get("ipv4", {}).get("ip")
+        if not ip:
+            raise Wait("Der Anbieter vergibt gerade die IP-Adresse …")
+        c.save(ip=ip)
+    seit = c.p.setdefault("bereit_seit", time.time())
+    c.save(bereit_seit=seit)
+    g = geheim(c.pid)
+    try:
+        key, ep = cloud.portainer_schluessel(f"https://{c.p['ip']}:9443", g["portainer_pw"])
+    except ApiError as ex:
+        if time.time() - seit > SERVER_WARTEN:
+            raise ApiError(f"Portainer auf {c.p['ip']} meldet sich nach 30 Minuten nicht ({ex}).")
+        raise Wait(f"Server richtet sich ein (Docker, Portainer, Proxy Manager) – {ex}")
+    g.update(api_key=key, endpoint=ep)
+    geheim_setzen(c.pid, g)
+    return f"Portainer läuft auf https://{c.p['ip']}:9443"
+
+
+def step_sv_eintragen(c):
+    g = geheim(c.pid)
+    ip = c.p["ip"]
+    cloud.warten_bis(lambda: cloud.npm_anmelden(f"http://{ip}:81", g["npm_email"], g["npm_pw"]), 300)
+    xid = c.p.get("proxy_id") or db.save_proxy(0, f"Proxy {c.p['name']}", f"http://{ip}:81", g["npm_email"], g["npm_pw"],
+                                               "new", c.p.get("le_email") or g["npm_email"])
+    sid = c.p.get("server_id") or db.save_server(0, c.p["name"], f"https://{ip}:9443", g["api_key"], g["endpoint"], ip, False,
+                                                 xid, public=c.p.get("public") or ip)
+    c.save(proxy_id=xid, server_id=sid)
+    # Portainer- und NPM-Kennwort bleiben (für spätere Anmeldung von Hand) verschlüsselt gespeichert; der API-Schlüssel steht beim Server
+    g.pop("api_key", None)
+    geheim_setzen(c.pid, g)
+    return f"Server „{c.p['name']}“ und Proxy Manager eingetragen – jetzt kann ein Büro darauf ausgerollt werden"
+
+
+# ======================================================= Kostendeckel
+def kosten(p):
+    """Bisherige Kosten eines Cloud-Servers: angefangene Stunden × Stundenpreis (brutto) + IPv4."""
+    if not p.get("seit") or p.get("geloescht"):
+        return 0.0
+    stunden = math.ceil((time.time() - p["seit"]) / 3600)
+    return round(stunden * (float(p.get("stunde") or 0) + 0.0008), 2)
+
+
+def server_loeschen(pid, grund):
+    c = runner.Ctx(pid)
+    if c.p.get("geloescht") or not c.p.get("cloud_id"):
+        return
+    _anbieter(c).loeschen(c.p["cloud_id"], c.p.get("firewall_id"))
+    c.save(geloescht=time.time(), kosten_ende=kosten(c.p))
+    c.log(f"✓ Cloud-Server gelöscht ({grund}) – Kosten bis dahin etwa {c.p['kosten_ende']:.2f} € brutto")
+    for p in db.projects():
+        d = p["data"]
+        if d.get("kind") == "buero" and any((d.get(w) or {}).get("server_id") == c.p.get("server_id") for w in ("test", "prod")):
+            db.add_log(p["id"], f"⚠ Der Cloud-Server „{c.p['name']}“ wurde gelöscht ({grund}) – dieses Büro läuft nicht mehr")
+
+
+def waechter(intervall=300):
+    """Kostendeckel und Ablaufdatum der Cloud-Server: Warnung bei 80 %, bei 100 % bzw. Ablauf löschen (nur das stoppt die Kosten)."""
+    def loop():
+        while True:
+            try:
+                for p in db.projects():
+                    d = p["data"]
+                    if d.get("kind") != "server" or not d.get("cloud_id") or d.get("geloescht"):
+                        continue
+                    k, deckel = kosten(d), float(d.get("deckel") or 0)
+                    abgelaufen = d.get("ablauf") and time.strftime("%Y-%m-%d") > d["ablauf"]
+                    if (deckel and k >= deckel) or abgelaufen:
+                        server_loeschen(p["id"], "Ablaufdatum erreicht" if abgelaufen else f"Kostendeckel {deckel:.2f} € erreicht")
+                    elif deckel and k >= 0.8 * deckel and not d.get("gewarnt"):
+                        db.update_project_data(p["id"], gewarnt=time.time())
+                        db.add_log(p["id"], f"⚠ 80 % des Kostendeckels erreicht ({k:.2f} von {deckel:.2f} €) – "
+                                            "bei 100 % löscht die Automatik den Server samt Daten")
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            time.sleep(intervall)
+    threading.Thread(target=loop, daemon=True).start()
+
+
+runner.STEP_FUNCS.update({
+    "b_pruefen": step_pruefen,
+    "b_dns_test": lambda c: _dns(c, "test"), "b_dns_prod": lambda c: _dns(c, "prod"), "b_dns_partner": lambda c: _dns(c, "partner"),
+    "b_stack_test": lambda c: _stack(c, "test"), "b_stack_prod": lambda c: _stack(c, "prod"),
+    "b_stack_partner": lambda c: _stack(c, "partner"), "partner_proxy": lambda c: runner._proxy(c, "partner"),
+    "b_einr_test": lambda c: _einrichtung(c, "test"), "b_einr_prod": lambda c: _einrichtung(c, "prod"),
+    "sv_anlegen": step_sv_anlegen, "sv_bereit": step_sv_bereit, "sv_eintragen": step_sv_eintragen,
+})

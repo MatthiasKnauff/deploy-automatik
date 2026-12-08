@@ -159,7 +159,7 @@ class Ctx:
 
 # ------------------------------------------------------------------- Schritte
 def _which(c):
-    return [w for w in ("test", "prod") if c.p.get(w)]
+    return [w for w in ("test", "prod", "partner") if c.p.get(w)]   # partner: Partnerportal eines Büros
 
 
 def _stack_name(c, which):
@@ -593,7 +593,7 @@ def set_access(pid, which_list, anmeldename, kennwort):
                     c.log(f"{label}: noch kein Stack – übersprungen")
                     continue
                 pt = c.portainer(srv)
-                if c.p.get("kind") == "adopted":
+                if c.p.get("kind") in ("adopted", "buero"):
                     compose = pt.stack_file(stack_id)
                 else:
                     compose = c.gh.file_text(c.owner, c.slug, "docker-compose.yml", f"deploy-{which}") or ""
@@ -649,6 +649,8 @@ def purge(pid, was):
             lines.append(("fehler", f"{text}: {ex}"))
 
     image_base = f"ghcr.io/{c.owner}/{c.slug}".lower()
+    if c.p.get("kind") == "buero":   # Images und Repository gehören dem Bauportal, nicht dem Büro
+        was = set(was) - {"images", "packages", "repo"}
     for which in _which(c):
         label = "Test" if which == "test" else "Produktiv"
         e, srv = c.env(which)

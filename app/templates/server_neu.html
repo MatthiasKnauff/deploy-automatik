@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 style="margin-bottom:4px">Server vorbereiten</h1>
+<p class="muted" style="margin-top:0">Docker (Daten unter /docker), Portainer und Nginx Proxy Manager – danach trägt die Automatik den Server selbst ein.</p>
+<form method="post">
+<div class="panel">
+  <div class="wahl">
+    <label><input type="radio" name="anbieter" value="eigen" {{ 'checked' if f.get('anbieter','eigen') == 'eigen' }}><strong>Eigener Server</strong><br><span class="muted small">Debian/Ubuntu im Büro oder bei einem beliebigen Anbieter</span></label>
+    <label><input type="radio" name="anbieter" value="hetzner" {{ 'checked' if f.get('anbieter') == 'hetzner' }} {{ '' if tokens.hetzner else 'disabled' }}><strong>Hetzner Cloud</strong><br>
+      <span class="muted small">{{ 'Token hinterlegt' if tokens.hetzner else 'erst Token unter Einstellungen → Cloud & DNS' }} · Rechenzentren in Deutschland</span></label>
+    <label><input type="radio" name="anbieter" value="do" {{ 'checked' if f.get('anbieter') == 'do' }} {{ '' if tokens.do else 'disabled' }}><strong>DigitalOcean</strong><br>
+      <span class="muted small">{{ 'Token hinterlegt' if tokens.do else 'erst Token unter Einstellungen → Cloud & DNS' }} · US-Anbieter (Frankfurt möglich)</span></label>
+  </div>
+  <div class="grid3">
+    <div><label for="name">Name des Servers</label><input id="name" name="name" value="{{ f.get('name','') }}" required placeholder="bp-beispiel-1"></div>
+    <div><label for="le">Mail für Let’s Encrypt (SSL)</label><input id="le" name="le_email" value="{{ f.get('le_email','') }}" placeholder="it@buero.de"></div>
+  </div>
+</div>
+
+<div class="panel" id="box-eigen">
+  <h2>Eigener Server</h2>
+  <div class="grid3">
+    <div><label for="ip">IP-Adresse (von hier aus erreichbar)</label><input id="ip" name="ip" value="{{ f.get('ip','') }}" placeholder="192.168.131.25"></div>
+    <div><label for="public">Öffentliche Adresse (für DNS)</label><input id="public" name="public" value="{{ f.get('public','') }}" placeholder="feste IP des Anschlusses">
+      <div class="hint">Der Router leitet 80 und 443 an diesen Server weiter.</div></div>
+  </div>
+  <p class="small muted" style="margin-bottom:0">Nach „Anlegen“ steht auf der nächsten Seite ein Einmal-Link für das Einrichtungsskript (24 Stunden gültig). Auf dem Server als root ausführen – oder bei einem Anbieter als „cloud-init / User data“ einfügen.</p>
+</div>
+
+<div class="panel" id="box-cloud" style="display:none">
+  <h2>Größe und Standort</h2>
+  <p class="small muted" style="margin-top:0">Ab 8 GB Arbeitsspeicher – Office, Datenbank und Druckdienst brauchen das. Preise brutto, live vom Anbieter.</p>
+  <div id="typen" class="small muted">wird geladen …</div>
+  <h2 style="margin-top:18px">Kostensperre</h2>
+  <div class="grid3">
+    <div><label for="deckel">Kostendeckel (€)</label><input id="deckel" name="deckel" value="{{ f.get('deckel','20') }}" inputmode="decimal"></div>
+    <div><label for="ablauf">Spätestens löschen am</label><input id="ablauf" name="ablauf" type="date" value="{{ f.get('ablauf','') }}"></div>
+  </div>
+  <div class="warn" style="margin-top:12px">Der Anbieter selbst kennt keine Kostengrenze. Bei 80 % warnt die Automatik, bei 100 % bzw. am Datum <strong>löscht sie den Server samt Daten</strong> –
+    nur das stoppt die Kosten (ein ausgeschalteter Server kostet weiter). Leer bzw. 0 = keine Sperre.</div>
+  <h2 style="margin-top:18px">Schutz</h2>
+  <ul class="small" style="margin:0">
+    <li>Hetzner-Firewall: nur 22, 80 und 443 offen; Portainer (9443) und Proxy-Manager-Verwaltung (81) nur von der Adresse der Automatik</li>
+    <li>Kennwörter für Portainer und Proxy Manager erzeugt die Automatik und speichert sie verschlüsselt</li>
+  </ul>
+</div>
+
+<p class="row"><a class="btn secondary" href="/">Abbrechen</a><span class="spacer"></span><button>Server anlegen</button></p>
+</form>
+<script>
+const art = () => document.querySelector('input[name=anbieter]:checked')?.value || 'eigen';
+const geladen = {};
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+async function typen() {
+  const a = art(), box = document.getElementById('typen');
+  if (a === 'eigen') return;
+  if (!geladen[a]) { box.textContent = 'wird geladen …'; geladen[a] = await (await fetch('/api/cloud/typen?anbieter=' + a)).json(); }
+  const j = geladen[a];
+  if (!j.ok) { box.textContent = j.error; return; }
+  const gew = {{ (f.get('typ') or '') | tojson }};
+  box.innerHTML = '<table><tr><th></th><th>Typ</th><th>Standort</th><th>vCPU</th><th>RAM</th><th>SSD</th><th>Monat</th><th>Stunde</th></tr>' +
+    j.typen.map((t, i) => { const k = t.name + '|' + t.ort; return '<tr><td><input type="radio" name="typ" value="' + esc(k) + '"' + ((gew ? gew === k : i === 0) ? ' checked' : '') + '></td><td><strong>' + esc(t.name) + '</strong></td><td>' + esc(t.ort) + '</td><td>' + t.cpu + '</td><td>' + t.ram + ' GB</td><td>' + t.disk + ' GB</td><td>' + t.monat.toFixed(2).replace('.', ',') + ' €</td><td>' + t.stunde.toFixed(4).replace('.', ',') + ' €</td></tr>'; }).join('') + '</table>';
+}
+function sync() {
+  const a = art();
+  document.getElementById('box-eigen').style.display = a === 'eigen' ? 'block' : 'none';
+  document.getElementById('box-cloud').style.display = a === 'eigen' ? 'none' : 'block';
+  typen();
+}
+document.querySelectorAll('input[name=anbieter]').forEach((r) => r.addEventListener('change', sync)); sync();
+</script>
+{% endblock %}

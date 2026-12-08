@@ -40,6 +40,26 @@
   <p><button>Speichern</button></p>
 </form>
 
+<form class="panel" method="post" action="/einstellungen/cloud">
+  <h2>Cloud &amp; DNS</h2>
+  <p class="small muted" style="margin-top:0">Für „Server vorbereiten“ (Server bei einem Anbieter anlegen) und „Neues Büro“ (DNS-Eintrag selbst setzen). Die Tokens liegen nur verschlüsselt hier.</p>
+  <div class="grid3">
+    <div><label>Hetzner Cloud – API-Token (Lesen &amp; Schreiben)</label>
+      <input type="password" name="hcloud_token" autocomplete="off" placeholder="{{ '•••••••• gespeichert' if s.has_hcloud_token else 'Projekt → Sicherheit → API-Tokens' }}">
+      <div class="hint">Gilt auch für DNS-Zonen in der Hetzner Console.{% if s.has_hcloud_token %} <label class="check" style="display:inline-flex;margin:0"><input type="checkbox" name="hcloud_token_weg" value="1"> entfernen</label>{% endif %}</div></div>
+    <div><label>DigitalOcean – API-Token</label>
+      <input type="password" name="do_token" autocomplete="off" placeholder="{{ '•••••••• gespeichert' if s.has_do_token else 'API → Tokens (Read/Write)' }}">
+      {% if s.has_do_token %}<div class="hint"><label class="check" style="display:inline-flex;margin:0"><input type="checkbox" name="do_token_weg" value="1"> entfernen</label></div>{% endif %}</div>
+    <div><label>Cloudflare – API-Token (Zone: DNS bearbeiten)</label>
+      <input type="password" name="cloudflare_token" autocomplete="off" placeholder="{{ '•••••••• gespeichert' if s.has_cloudflare_token else 'nur wenn Domains dort liegen' }}">
+      {% if s.has_cloudflare_token %}<div class="hint"><label class="check" style="display:inline-flex;margin:0"><input type="checkbox" name="cloudflare_token_weg" value="1"> entfernen</label></div>{% endif %}</div>
+  </div>
+  <label>Quelle der Büros (Repository des Bauportals)</label>
+  <input name="buero_quelle" value="{{ s.buero_quelle }}" style="max-width:360px">
+  <div class="hint">Die Büros holen ihre Compose-Datei aus deploy-prod bzw. deploy-test dieses Repositorys; dessen Images müssen öffentlich sein.</div>
+  <p><button>Speichern und prüfen</button></p>
+</form>
+
 <div class="grid2">
 <form class="panel" method="post">
   <input type="hidden" name="section" value="github">

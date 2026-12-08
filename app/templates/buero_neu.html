@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 style="margin-bottom:4px">Neues Büro</h1>
+<p class="muted" style="margin-top:0">Das Bauportal aus deinen Freigaben – kein eigenes Repository, jede Freigabe erreicht alle Büros.</p>
+<form method="post" enctype="multipart/form-data">
+
+<div class="panel">
+  <h2>1 · Büro</h2>
+  <div class="grid3">
+    <div><label for="name">Name des Büros</label><input id="name" name="name" value="{{ f.get('name','') }}" required placeholder="Architektur Beispiel GmbH"></div>
+    <div><label for="kurzname">Kurzname</label><input id="kurzname" name="kurzname" value="{{ f.get('kurzname','') }}" placeholder="AB"></div>
+    <div><label for="slug">Name der Instanz (Container, Volumes)</label><input id="slug" name="slug" value="{{ f.get('slug','') }}" placeholder="bp-beispiel">
+      <div class="hint">leer = aus dem Namen</div></div>
+  </div>
+  <label for="ordner">Ordner (optional)</label>
+  <input id="ordner" name="ordner" list="ordnerliste" value="{{ f.get('ordner','') }}" placeholder="Ohne Ordner" style="max-width:320px">
+  <datalist id="ordnerliste">{% for o in alle_ordner %}<option value="{{ o }}">{% endfor %}</datalist>
+</div>
+
+<div class="panel">
+  <h2>2 · Wo läuft es?</h2>
+  <div class="wahl">
+    {% for s in servers %}
+    <label><input type="radio" name="server" value="{{ s.id }}" {{ 'checked' if f.get('server', servers[0].id|string) == s.id|string }} data-server>
+      <strong>{{ s.name }}</strong><br><span class="muted small">{{ s.host }}{% if s.public and s.public != s.host %} · öffentlich {{ s.public }}{% endif %}</span></label>
+    {% endfor %}
+    <a href="/server-vorbereiten" class="panel" style="margin:0;padding:12px 14px;border-style:dashed"><strong>＋ Neuen Server vorbereiten …</strong><br><span class="muted small">eigener Server, Hetzner oder DigitalOcean</span></a>
+  </div>
+  <div class="grid3">
+    <div><label for="domain">Adresse (Domain)</label><input id="domain" name="domain" value="{{ f.get('domain','') }}" required placeholder="bauportal.beispiel-architekten.de"></div>
+    <div><label for="port">Port auf dem Server</label><input id="port" name="port" value="{{ f.get('port','') }}" inputmode="numeric" placeholder="wird gesucht …"></div>
+    <div></div>
+  </div>
+  <div class="info" style="margin-top:12px" id="dnsinfo">DNS: Liegt die Zone bei Hetzner oder Cloudflare (Token unter Einstellungen → Cloud &amp; DNS), trägt die Automatik den A-Eintrag selbst ein.
+    Sonst zeigt sie nach dem Anlegen, welcher Eintrag fehlt, und macht weiter, sobald er stimmt.</div>
+  <label class="check" style="margin-top:14px"><input type="checkbox" name="test" value="1" {{ 'checked' if f.get('test') }} id="test"> zusätzlich ein Testserver (bekommt jeden Build vor der Freigabe)</label>
+  <div class="grid3" id="testbox" style="display:none">
+    <div><label for="test_server">Server für Test</label><select id="test_server" name="test_server">{% for s in servers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+    <div><label for="test_domain">Adresse Test</label><input id="test_domain" name="test_domain" value="{{ f.get('test_domain','') }}" placeholder="bauportal-test.beispiel-architekten.de"></div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Partnerportal <span class="muted small" style="font-weight:400">(für Firmen und Bauherrschaft: Angebote, Pläne, Termine)</span></h2>
+  <label class="check"><input type="checkbox" name="partner" value="1" id="partner" {{ 'checked' if f.get('partner', '1') == '1' }}> mit anlegen – auf demselben Server, eigene Datenbank, eigene Adresse</label>
+  <div class="grid3" id="partnerbox">
+    <div><label for="partner_domain">Adresse des Partnerportals</label><input id="partner_domain" name="partner_domain" value="{{ f.get('partner_domain','') }}" placeholder="partner.beispiel-architekten.de"></div>
+  </div>
+  <p class="small muted" style="margin-bottom:0">Holt dieselbe Fassung wie das Bauportal (partnerportal.yml aus deploy-prod). Gekoppelt wird danach im Bauportal: Verwaltung → Partnerportal → Verbinden (steht auf dem Übergabeblatt).</p>
+</div>
+
+<div class="panel">
+  <h2>3 · Erstes Administrator-Konto</h2>
+  <div class="grid3">
+    <div><label for="admin_name">Anmeldename</label><input id="admin_name" name="admin_name" value="{{ f.get('admin_name','') }}" required placeholder="petra"></div>
+    <div><label for="admin_pw">Startkennwort</label><input id="admin_pw" name="admin_pw" value="{{ pw }}" required minlength="10" autocomplete="off">
+      <div class="hint">erzeugt · beim ersten Anmelden setzt das Büro ein eigenes</div></div>
+  </div>
+  <p class="small muted" style="margin-bottom:0">Geht nur für den ersten Start in den Stack und wird danach wieder herausgenommen. Kein Mail-Versand – das Startkennwort gibst du selbst weiter (es steht auf der Projektseite, bis du „gesehen“ klickst).</p>
+</div>
+
+<div class="panel">
+  <h2>4 · Dateiserver des Büros</h2>
+  <div class="wahl" style="grid-template-columns:1fr 1fr">
+    <label><input type="radio" name="dateiserver" value="netz" {{ 'checked' if f.get('dateiserver','netz') == 'netz' }}><strong>Im selben Netz</strong><br>
+      <span class="muted small">Server steht im Büro – Freigabe später im Bauportal unter Verwaltung → Ablage</span></label>
+    <label><input type="radio" name="dateiserver" value="tunnel" {{ 'checked' if f.get('dateiserver') == 'tunnel' }}><strong>Über Tunnel zur FRITZ!Box</strong><br>
+      <span class="muted small">Server in der Cloud – WireGuard, nur der Dateiserver geht hindurch</span></label>
+  </div>
+  <div id="tunnelbox" style="display:none">
+    <div class="grid2">
+      <div><label for="wg">WireGuard-Datei aus der FRITZ!Box (.conf)</label><input id="wg" type="file" name="wg" accept=".conf,text/plain"></div>
+      <div><label for="dateiserver_ip">IP-Adresse des Dateiservers im Büro</label><input id="dateiserver_ip" name="dateiserver_ip" value="{{ f.get('dateiserver_ip','') }}" placeholder="192.168.178.20"></div>
+    </div>
+    <details style="margin-top:10px"><summary>So erzeugst du die Datei in der FRITZ!Box</summary>
+      <ol class="small">
+        <li>FRITZ!Box-Oberfläche → Internet → Freigaben → VPN (WireGuard) → „VPN-Verbindung hinzufügen“</li>
+        <li>„Einzelnes Gerät verbinden“, Name „Bauportal“ → Einstellungsdatei herunterladen und hier wählen</li>
+        <li>Die FRITZ!Box braucht eine öffentliche IPv4 oder IPv6 (MyFRITZ-Adresse). Bei DS-Lite ohne IPv4: Cloud-Server mit IPv6</li>
+        <li>Die Datei wird nicht gespeichert, nur in den Stack gegeben; die Automatik lässt nur den Dateiserver hindurch</li>
+      </ol></details>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>5 · Datensicherung außer Haus <span class="muted small" style="font-weight:400">(freiwillig)</span></h2>
+  <p class="small muted" style="margin-top:0">Täglich sichert das Bauportal ohnehin auf dem Server (die letzten 30). Zusätzlich auf eine Freigabe im Büro, z. B. das NAS:</p>
+  <div class="grid3">
+    <div><label for="sf">Freigabe</label><input id="sf" name="sich_freigabe" value="{{ f.get('sich_freigabe','') }}" placeholder="\\nas\sicherung"></div>
+    <div><label for="sb">Benutzer</label><input id="sb" name="sich_benutzer" value="{{ f.get('sich_benutzer','') }}"></div>
+    <div><label for="sk">Kennwort</label><input id="sk" type="password" name="sich_kennwort" autocomplete="new-password"></div>
+  </div>
+</div>
+
+<p class="row"><a class="btn secondary" href="/">Abbrechen</a><span class="spacer"></span><button>Büro anlegen</button></p>
+</form>
+<script>
+const $ = (s) => document.querySelector(s);
+const sync = () => {
+  $('#testbox').style.display = $('#test').checked ? 'grid' : 'none';
+  $('#partnerbox').style.display = $('#partner').checked ? 'grid' : 'none';
+  $('#tunnelbox').style.display = document.querySelector('input[name=dateiserver]:checked')?.value === 'tunnel' ? 'block' : 'none';
+};
+document.querySelectorAll('input').forEach((i) => i.addEventListener('change', sync)); sync();
+async function port() {
+  const s = document.querySelector('[data-server]:checked'); if (!s || $('#port').dataset.hand) return;
+  const j = await (await fetch('/api/freier-port?server=' + s.value)).json();
+  if (j.port) $('#port').value = j.port;
+}
+document.querySelectorAll('[data-server]').forEach((r) => r.addEventListener('change', port));
+$('#port').addEventListener('input', () => { $('#port').dataset.hand = '1'; });
+if (!$('#port').value) port();
+$('#name').addEventListener('input', () => {
+  if ($('#slug').dataset.hand) return;
+  $('#slug').value = 'bp-' + $('#name').value.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/\b(gmbh|mbh|architekten|architektur|ingenieure|partner|und|&)\b/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
+});
+$('#slug').addEventListener('input', () => { $('#slug').dataset.hand = '1'; });
+$('#domain').addEventListener('input', () => {
+  const p = $('#partner_domain'); if (p.dataset.hand) return;
+  const d = $('#domain').value.trim(); p.value = d ? 'partner.' + d.split('.').slice(d.split('.').length > 2 ? 1 : 0).join('.') : '';
+});
+$('#partner_domain').addEventListener('input', () => { $('#partner_domain').dataset.hand = '1'; });
+</script>
+{% endblock %}

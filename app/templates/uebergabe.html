@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Übergabe – {{ p.name }}</title>
+<style>
+body { font: 12pt/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2328; max-width: 720px; margin: 32px auto; padding: 0 24px; }
+h1 { font-size: 22pt; margin: 0 0 4px; } h2 { font-size: 13pt; margin: 22px 0 6px; }
+td { padding: 4px 16px 4px 0; vertical-align: top; } .m { color: #555; }
+@media print { button { display: none; } body { margin: 0 auto; } }
+</style>
+</head>
+<body>
+<button onclick="print()" style="float:right">Drucken</button>
+<h1>Ihr Bauportal</h1>
+<div class="m">{{ p.name }}</div>
+<h2>Zugang</h2>
+<table>
+<tr><td class="m">Adresse</td><td><strong>https://{{ d.prod.domain }}</strong></td></tr>
+<tr><td class="m">Anmeldename</td><td><strong>{{ d.admin }}</strong></td></tr>
+<tr><td class="m">Kennwort</td><td>Startkennwort erhalten Sie getrennt. Beim ersten Anmelden vergeben Sie ein eigenes.</td></tr>
+</table>
+<h2>Erste Schritte</h2>
+<ol>
+<li>Anmelden und ein eigenes Kennwort vergeben.</li>
+<li>Verwaltung → Büro: Anschrift, Telefon, Logo und Briefbogen eintragen.</li>
+<li>Verwaltung → Ablage: Freigabe des Dateiservers eintragen{% if d.dateiserver == 'tunnel' %} (erreichbar über den Tunnel zur FRITZ!Box){% endif %}.</li>
+<li>Verwaltung → Benutzer: Kolleginnen und Kollegen anlegen.</li>
+{% if d.partner %}<li>Verwaltung → Partnerportal → Verbinden: Adresse <strong>https://{{ d.partner.domain }}</strong> – danach erreichen Firmen und Bauherrschaft dort ihre Freigaben.</li>{% endif %}
+<li>Verwaltung → Datensicherung: prüfen, ob die nächtliche Sicherung läuft.</li>
+</ol>
+<p class="m" style="margin-top:28px;font-size:10pt">Updates kommen automatisch. Daten liegen auf dem eigenen Server des Büros{% if d.dateiserver == 'tunnel' %}; der Dateiserver bleibt im Büro{% endif %}.</p>
+</body>
+</html>

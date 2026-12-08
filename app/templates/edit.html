@@ -2,14 +2,14 @@
 {% block content %}
 <h1>{{ p.name }} – Einstellungen</h1>
 <form method="post">
-<div class="panel row" style="max-width:none">
+{% if d.kind != 'buero' %}<div class="panel row" style="max-width:none">
   <div><strong>Repository {{ d.owner }}/{{ d.slug }}</strong><br>
     <span class="small muted">Privat: nur du siehst den Code. Portainer bekommt dann die Zugangsdaten mit.</span></div>
   <span class="spacer"></span>
   {% set priv = (f.get('visibility') == 'private') if f.get('visibility') else d.private %}
   <label class="check"><input type="radio" name="visibility" value="public" {{ 'checked' if not priv }}> öffentlich</label>
   <label class="check"><input type="radio" name="visibility" value="private" {{ 'checked' if priv }}> privat</label>
-</div>
+</div>{% endif %}
 {% if not is_self %}
 {% set su_on = (f.get('std_user') == '1') if f else (envs and d[envs[0]].std_user) %}
 <div class="panel row" style="max-width:none">

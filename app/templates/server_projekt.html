@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block head %}{% if state[0] in ('läuft', 'wartet') %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
+{% block title %}{{ p.name }} – Deploy-Automatik{% endblock %}
+{% block content %}
+<div class="row" style="margin-bottom:12px">
+  <h1 style="margin:0">Server „{{ p.name }}“</h1>
+  <span class="badge {{ state[0] }}">{{ 'gelöscht' if d.geloescht else state[1] }}</span>
+  <span class="spacer"></span>
+  {% if state[0] in ('fehler', 'wartet', 'offen') and not d.geloescht %}
+  <form method="post" action="/projekt/{{ p.id }}/weiter"><button>{{ 'Erneut versuchen' if state[0] == 'fehler' else 'Jetzt prüfen' }}</button></form>
+  {% endif %}
+</div>
+
+{% if d.anbieter == 'eigen' and steps[2].status != 'erledigt' %}
+<div class="panel">
+  <h2>Einrichtungsskript</h2>
+  {% if d.link and d.link_bis > now %}
+  <p class="small" style="margin-top:0">Auf dem Server <strong>{{ d.ip }}</strong> als root ausführen (Debian/Ubuntu). Der Link gilt 24 Stunden und nur einmal:</p>
+  <div class="skript" id="skript">curl -fsSL {{ request.host_url }}s/{{ d.link }}/einrichten.sh | sudo bash</div>
+  <p class="row" style="margin-bottom:0"><button type="button" class="secondary" onclick="navigator.clipboard.writeText(document.getElementById('skript').textContent)">Kopieren</button>
+    <span class="muted small">Bei einem Anbieter stattdessen den Inhalt des Links als „cloud-init / User data“ einfügen. Der Server muss diese Automatik erreichen können.</span></p>
+  {% else %}
+  <p class="small" style="margin-top:0">Der Einmal-Link ist abgerufen oder abgelaufen.</p>
+  <form method="post" action="/projekt/{{ p.id }}/neuer-link"><button class="secondary">Neuen Link erzeugen</button></form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if d.anbieter != 'eigen' %}
+<div class="panel">
+  <h2>Kosten und Kostensperre</h2>
+  <div class="row">
+    <div><strong style="font-size:20px">{{ '%.2f'|format(d.kosten_ende if d.geloescht else kosten) }} €</strong> <span class="muted small">bisher, brutto</span>
+      {% if d.deckel %}<div class="balken" style="width:220px"><span style="width:{{ [100, (kosten / d.deckel * 100)|round]|min }}%"></span></div>{% endif %}</div>
+    <div class="muted small">{{ d.typ }} · {{ d.ort }} · {{ '%.4f'|format(d.stunde) }} € je Stunde ({{ '%.2f'|format(d.monat) }} € im Monat)</div>
+  </div>
+  {% if not d.geloescht %}
+  <form method="post" action="/projekt/{{ p.id }}/kostensperre" class="row" style="margin-top:12px;align-items:end">
+    <div><label for="deckel">Kostendeckel (€)</label><input id="deckel" name="deckel" value="{{ d.deckel or '' }}" style="width:140px"></div>
+    <div><label for="ablauf">Spätestens löschen am</label><input id="ablauf" type="date" name="ablauf" value="{{ d.ablauf or '' }}"></div>
+    <button class="secondary">Speichern</button>
+  </form>
+  <div class="warn" style="margin-top:12px">Bei 100 % bzw. am Datum löscht die Automatik den Server samt Daten. Bei 80 % steht eine Warnung im Protokoll.</div>
+  <form method="post" action="/projekt/{{ p.id }}/server-loeschen" class="row" style="margin-top:12px">
+    <input name="bestaetigung" placeholder="Zum Löschen „{{ p.name }}“ eintippen" style="max-width:280px">
+    <button class="danger">Server jetzt löschen</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="grid2">
+  <div class="panel">
+    <h2>Einrichtung</h2>
+    <ul class="steps">
+      {% for s in steps %}
+      <li class="st-{{ s.status }}"><span class="ic">{{ STATUS_ICON.get(s.status, '?') }}</span>
+        <div>{{ s.title }}{% if s.message %}<div class="msg">{{ s.message }}</div>{% endif %}</div></li>
+      {% endfor %}
+    </ul>
+    {% if d.server_id %}<p class="small" style="margin-bottom:0"><a href="https://{{ d.ip }}:9443" target="_blank" rel="noopener">Portainer öffnen</a> ·
+      <a href="http://{{ d.ip }}:81" target="_blank" rel="noopener">Proxy Manager öffnen</a> · <a href="/buero/neu">Büro darauf ausrollen</a></p>{% endif %}
+  </div>
+  <div class="panel">
+    <h2>Protokoll</h2>
+    <div class="log" id="log"></div>
+  </div>
+</div>
+{% if geheim.portainer_pw %}
+<details class="panel"><summary>Zugänge (nur für den Notfall)</summary>
+  <p class="small">Portainer: Benutzer <code>admin</code>, Kennwort <code>{{ geheim.portainer_pw }}</code><br>
+  Proxy Manager: <code>{{ geheim.npm_email }}</code>, Kennwort <code>{{ geheim.npm_pw }}</code></p></details>
+{% endif %}
+<script>
+const entries = {{ log | tojson }};
+document.getElementById('log').textContent = entries.map(l => new Date(l.ts * 1000).toLocaleString('de-DE') + '  ' + l.text).join('\n') || 'Noch keine Einträge.';
+</script>
+{% endblock %}

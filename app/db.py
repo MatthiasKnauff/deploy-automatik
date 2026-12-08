@@ -79,6 +79,9 @@ def init():
         # ab 1.7: jeder Docker-Server hat seinen Proxy Manager
         if "npm_id" not in [r["name"] for r in c.execute("PRAGMA table_info(servers)")]:
             c.execute("ALTER TABLE servers ADD COLUMN npm_id INTEGER")
+        # ab 1.14: öffentliche Adresse des Servers (Ziel der DNS-Einträge)
+        if "public" not in [r["name"] for r in c.execute("PRAGMA table_info(servers)")]:
+            c.execute("ALTER TABLE servers ADD COLUMN public TEXT NOT NULL DEFAULT ''")
         # bisherigen einzelnen Proxy Manager (Einstellungen) als ersten Eintrag übernehmen
         if not c.execute("SELECT 1 FROM proxies LIMIT 1").fetchone():
             old = {r["key"]: r["value"] for r in c.execute(
@@ -120,7 +123,11 @@ def decrypt(value):
 
 
 # ------------------------------------------------------------ Einstellungen
-SECRET_SETTINGS = {"github_token", "npm_password", "std_user_password"}
+SECRET_SETTINGS = {"github_token", "npm_password", "std_user_password", "hcloud_token", "do_token", "cloudflare_token"}
+
+
+def _geheim(key):
+    return key in SECRET_SETTINGS or key.startswith("geheim_")
 
 
 def get_setting(key, default=""):
@@ -128,11 +135,11 @@ def get_setting(key, default=""):
         row = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
     if row is None:
         return default
-    return decrypt(row["value"]) if key in SECRET_SETTINGS else row["value"]
+    return decrypt(row["value"]) if _geheim(key) else row["value"]
 
 
 def set_setting(key, value):
-    stored = encrypt(value) if key in SECRET_SETTINGS else value
+    stored = encrypt(value) if _geheim(key) else value
     with connect() as c:
         c.execute("INSERT INTO settings(key,value) VALUES(?,?) "
                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, stored))
@@ -158,18 +165,18 @@ def _server(r):
     return d
 
 
-def save_server(sid, name, url, api_key, endpoint_id, host, verify_tls, npm_id=None):
+def save_server(sid, name, url, api_key, endpoint_id, host, verify_tls, npm_id=None, public=""):
     with connect() as c:
         if sid:
             if api_key:
-                c.execute("UPDATE servers SET name=?,url=?,api_key=?,endpoint_id=?,host=?,verify_tls=?,npm_id=? WHERE id=?",
-                          (name, url, encrypt(api_key), endpoint_id, host, int(verify_tls), npm_id, sid))
+                c.execute("UPDATE servers SET name=?,url=?,api_key=?,endpoint_id=?,host=?,verify_tls=?,npm_id=?,public=? WHERE id=?",
+                          (name, url, encrypt(api_key), endpoint_id, host, int(verify_tls), npm_id, public, sid))
             else:
-                c.execute("UPDATE servers SET name=?,url=?,endpoint_id=?,host=?,verify_tls=?,npm_id=? WHERE id=?",
-                          (name, url, endpoint_id, host, int(verify_tls), npm_id, sid))
+                c.execute("UPDATE servers SET name=?,url=?,endpoint_id=?,host=?,verify_tls=?,npm_id=?,public=? WHERE id=?",
+                          (name, url, endpoint_id, host, int(verify_tls), npm_id, public, sid))
             return sid
-        cur = c.execute("INSERT INTO servers(name,url,api_key,endpoint_id,host,verify_tls,npm_id) VALUES(?,?,?,?,?,?,?)",
-                        (name, url, encrypt(api_key), endpoint_id, host, int(verify_tls), npm_id))
+        cur = c.execute("INSERT INTO servers(name,url,api_key,endpoint_id,host,verify_tls,npm_id,public) VALUES(?,?,?,?,?,?,?,?)",
+                        (name, url, encrypt(api_key), endpoint_id, host, int(verify_tls), npm_id, public))
         return cur.lastrowid
 
 

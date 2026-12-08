@@ -26,7 +26,7 @@ STATUS_ICON = {"offen": "○", "läuft": "◐", "erledigt": "✓", "übersprunge
 
 @app.context_processor
 def inject():
-    return {"STATUS_ICON": STATUS_ICON, "TEMPLATES": {**TEMPLATES, "self": "Deploy-Automatik selbst", "vorhanden": "Vorhandene App (übernommen)"},
+    return {"STATUS_ICON": STATUS_ICON, "TEMPLATES": {**TEMPLATES, "self": "Deploy-Automatik selbst", "vorhanden": "Vorhandene App (übernommen)", "buero": "Bauportal-Büro", "server": "Server"},
             "APP_VERSION": APP_VERSION}
 
 
@@ -89,18 +89,30 @@ def index():
     if ready and items:
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(8) as ex:
-            builds = list(ex.map(lambda p: _letzter_build(p["data"]["owner"], p["data"]["slug"]), items))
+            builds = list(ex.map(lambda p: _letzter_build(*_repo(p["data"])) if _repo(p["data"]) else None, items))
         for p, b in zip(items, builds):
             p["build"] = b
+    bueros = sorted([p for p in items if p["data"].get("kind") == "buero"], key=lambda x: x["name"].lower())
+    server_p = sorted([p for p in items if p["data"].get("kind") == "server"], key=lambda x: x["name"].lower())
+    for p in server_p:
+        p["kosten"] = buero.kosten(p["data"])
+    items = [p for p in items if p["data"].get("kind") not in ("buero", "server")]
     groups = {}
     for p in sorted(items, key=lambda x: x["name"].lower()):
         groups.setdefault((p["data"].get("ordner") or "").strip(), []).append(p)
     ordner = sorted([k for k in groups if k], key=str.lower)
     return render_template("index.html", projects=items, ready=ready, groups=groups, ordner=ordner,
-                           alle_ordner=_alle_ordner())
+                           alle_ordner=_alle_ordner(), bueros=bueros, server_p=server_p)
 
 
 _RUNS, _RUNS_LOCK = {}, threading.Lock()
+
+
+def _repo(d):
+    """Repository, dessen Pipeline ein Projekt baut – bei einem Büro das Bauportal (kein eigenes), bei einem Server keins."""
+    if d.get("kind") == "server":
+        return None
+    return d["owner"], d.get("quelle") or d["slug"]
 
 
 def _letzter_build(owner, slug):
@@ -167,7 +179,7 @@ def _state(pid, steps):
             return ("wartet", s["title"])
         if s["status"] == "offen":
             return ("offen", "Angehalten")
-    return ("fertig", "Test und Produktiv eingerichtet")
+    return ("fertig", "eingerichtet")
 
 
 # ------------------------------------------------------------- Neues Projekt
@@ -312,17 +324,21 @@ def project(pid):
     if not p:
         return redirect("/")
     steps = db.steps(pid)
+    if p["data"].get("kind") == "server":
+        return render_template("server_projekt.html", p=p, d=p["data"], steps=steps, log=db.logs(pid),
+                               state=_state(pid, steps), kosten=buero.kosten(p["data"]), geheim=buero.geheim(pid), now=time.time())
     links = _links(p)
     return render_template("project.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), alle_ordner=_alle_ordner(),
-                           build=_letzter_build(p["data"]["owner"], p["data"]["slug"]),
-                           state=_state(pid, steps), links=links)
+                           build=_letzter_build(*_repo(p["data"])),
+                           state=_state(pid, steps), links=links,
+                           start=buero.geheim(pid).get("start") if p["data"].get("kind") == "buero" else None)
 
 
 def _links(p):
     d = p["data"]
-    repo = f"https://github.com/{d['owner']}/{d['slug']}"
+    repo = "https://github.com/%s/%s" % _repo(d)
     links = {"repo": repo, "actions": f"{repo}/actions"}
-    for w in ("test", "prod"):
+    for w in ("test", "prod", "partner"):
         e = d.get(w)
         if e:
             links[w] = f"https://{e['domain']}" if e.get("domain") else f"http://{e['host']}:{e['host_port']}"
@@ -336,9 +352,9 @@ def _links(p):
             if px and d.get(f"{w}_proxy_id"):
                 links[f"{w}_proxy"] = f"{px['url'].rstrip('/')}/nginx/proxy"
                 links[f"{w}_proxy_name"] = px["name"]
-    if d.get("files_commit"):
+    if d.get("files_commit") or d.get("kind") == "buero":
         try:
-            tag = GitHub(db.get_setting("github_token")).latest_version(d["owner"], d["slug"])
+            tag = GitHub(db.get_setting("github_token")).latest_version(*_repo(d))
         except Exception:  # noqa: BLE001
             tag = None
         links["current"] = tag
@@ -774,6 +790,9 @@ def settings():
     s["has_token"] = bool(db.get_setting("github_token"))
     s["std_user_name"] = db.get_setting("std_user_name")
     s["has_std_pw"] = bool(db.get_setting("std_user_password"))
+    for k in ("hcloud_token", "do_token", "cloudflare_token"):
+        s["has_" + k] = bool(db.get_setting(k))
+    s["buero_quelle"] = db.get_setting("buero_quelle") or buero.QUELLE
     pxs = {x["id"]: x for x in db.proxies()}
     return render_template("settings.html", s=s, servers=db.servers(), proxies=list(pxs.values()), pxs=pxs)
 
@@ -832,7 +851,7 @@ def server_edit(sid):
             flash("Bitte alle Felder ausfüllen und eine Umgebung wählen.", "fehler")
             return render_template("server.html", srv=srv, f=f, proxies=db.proxies())
         sid = db.save_server(sid, name, url, key, endpoint, host, f.get("verify_tls") == "1",
-                             int(f.get("npm_id") or 0) or None)
+                             int(f.get("npm_id") or 0) or None, f.get("public", "").strip())
         flash(f"Server „{name}“ gespeichert.", "ok")
         return redirect(url_for("settings"))
     return render_template("server.html", srv=srv, f={}, proxies=db.proxies())
@@ -933,5 +952,10 @@ def health():
     return {"status": "ok", "version": APP_VERSION}
 
 
+from . import buero  # noqa: E402  (Schritte für Büro und Server melden sich beim Runner an)
+from .buero_routen import bp as _buero_bp  # noqa: E402
+
+app.register_blueprint(_buero_bp)
 runner.resume()
 runner.poller()
+buero.waechter()
