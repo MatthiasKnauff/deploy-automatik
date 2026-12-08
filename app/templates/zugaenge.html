@@ -61,6 +61,61 @@
   </table>
 </div>
 
+<div class="panel" id="gdrive">
+  <h2>Google Drive <span class="small muted" style="font-weight:400">– Sicherungen der Server</span></h2>
+  <table class="zg">
+    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <tr><td><strong>Google Drive</strong><div class="small muted">sieht nur, was es selbst anlegt</div></td>
+      <td>{% if google.angemeldet and not google.fehler %}<span class="dot gruen"></span>angemeldet{% if google.email %} als {{ google.email }}{% endif %}
+            <div class="small muted">Ordner „Deploy-Automatik Sicherungen“ · {{ google.anzahl }} Server-Ordner</div>
+          {% elif google.fehler %}<span class="dot rot"></span>Störung<div class="small muted">{{ google.fehler }}</div>
+          {% elif google.eingerichtet %}<span class="dot grau"></span>noch nicht angemeldet{% else %}<span class="dot grau"></span>nicht eingerichtet{% endif %}</td>
+      <td class="small links">{% if google.ordner %}<a href="{{ google.ordner }}" target="_blank" rel="noopener">Ordner in Drive ↗</a>{% endif %}
+        <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener">Google-Konto: Zugriffe ↗</a>
+        <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console ↗</a></td>
+      <td>{% if google.eingerichtet %}<button type="button" class="klein" id="gAnmelden">{{ 'Neu anmelden' if google.angemeldet else 'Mit Google anmelden' }}</button>{% endif %}
+        {% if google.angemeldet %}<form method="post" action="/zugaenge/google/abmelden" style="display:inline"><button class="secondary klein rot">Abmelden</button></form>{% endif %}</td></tr>
+  </table>
+  <div id="gCode" class="info" style="display:none;margin-top:10px"></div>
+  <details {{ 'open' if not google.eingerichtet }} style="margin-top:10px"><summary class="small">Google-App einrichten (einmalig) …</summary>
+    <ol class="small">
+      <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a>: neues Projekt, z. B. „Deploy-Automatik“</li>
+      <li>„APIs &amp; Dienste“ → Bibliothek → <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> → Aktivieren</li>
+      <li>„OAuth-Zustimmungsbildschirm“ (Google Auth Platform): Typ <strong>Extern</strong>, App-Name und deine Mail; bei „Zielgruppe“ die App <strong>veröffentlichen</strong> (sonst läuft die Anmeldung nach 7 Tagen ab) – das Recht „drive.file“ braucht keine Prüfung durch Google</li>
+      <li>„Anmeldedaten“ → Anmeldedaten erstellen → <strong>OAuth-Client-ID</strong> → Typ <strong>„Fernseher und Geräte mit begrenzter Eingabe“</strong></li>
+      <li>Client-ID und Clientschlüssel hier eintragen, speichern, dann „Mit Google anmelden“</li>
+    </ol>
+    <form method="post" action="/zugaenge/google" class="grid2">
+      <div><label>Client-ID</label><input name="client_id" value="{{ google.client_id }}" placeholder="…apps.googleusercontent.com"></div>
+      <div><label>Clientschlüssel</label><input type="password" name="client_secret" autocomplete="off" placeholder="{{ '•••••••• gespeichert' if google.eingerichtet else 'GOCSPX-…' }}"></div>
+      <div><button class="klein">Speichern</button></div>
+    </form>
+  </details>
+  <p class="small" style="margin-bottom:0"><strong>Schlüssel der Sicherungen</strong> – verschlüsselt wird, bevor etwas zu Google geht.
+    <button type="button" class="secondary klein" id="gSchluessel">Schlüssel anzeigen …</button> <code id="gSchluesselText"></code>
+    <span class="muted">Einmal sicher aufschreiben: ohne ihn sind die Sicherungen wertlos (z. B. wenn diese App verloren geht).</span></p>
+</div>
+<script>
+(() => {
+  const k = document.getElementById('gAnmelden'), box = document.getElementById('gCode');
+  if (k) k.addEventListener('click', async () => {
+    const r = await (await fetch('/zugaenge/google/anmelden', { method: 'POST' })).json();
+    box.style.display = '';
+    if (!r.ok) { box.textContent = r.text; return; }
+    box.innerHTML = `1. Öffne <a href="${r.url}" target="_blank" rel="noopener">${r.url}</a> und gib diesen Code ein: <strong style="font-size:20px;letter-spacing:2px">${r.code}</strong><br>2. Mit deinem Google-Konto anmelden und „Zulassen“ – diese Seite merkt es von selbst.`;
+    const warte = async () => {
+      const w = await (await fetch('/zugaenge/google/warten', { method: 'POST' })).json();
+      if (!w.ok) { box.textContent = w.text; return; }
+      if (w.stand === 'ok') { location.hash = 'gdrive'; location.reload(); return; }
+      setTimeout(warte, r.abstand * 1000);
+    };
+    setTimeout(warte, r.abstand * 1000);
+  });
+  const s = document.getElementById('gSchluessel');
+  s.addEventListener('click', async () => { document.getElementById('gSchluesselText').textContent = (await (await fetch('/zugaenge/google/schluessel', { method: 'POST' })).json()).schluessel; });
+})();
+</script>
+
 <form class="panel" id="mail" method="post" action="/zugaenge/mail">
   <h2>Mailserver und Benachrichtigungen</h2>
   <p class="small muted" style="margin-top:0">Warnungen der Kostensperre und gestörte Zugänge per Mail. Ohne Mailserver stehen sie nur im Protokoll des Servers.
@@ -92,7 +147,7 @@
       <td>{{ stand(s.stand) }}</td>
       <td class="small links"><a href="{{ s.url }}" target="_blank" rel="noopener">Portainer ↗</a><span class="muted">Ziel {{ s.host }}{% if s.public %} · öffentlich {{ s.public }}{% endif %}</span>
         {% set u = s.url.split('//')[-1].split('/')[0].split(':')[0] %}{% if u and u != s.host %}<div style="color:var(--err)">⚠ Portainer läuft auf {{ u }} – prüfen</div>{% endif %}</td>
-      <td>{{ pruefknopf('server:' ~ s.id) }} <a class="btn secondary klein" href="/server/{{ s.id }}">Bearbeiten</a></td></tr>
+      <td>{{ pruefknopf('server:' ~ s.id) }} <a class="btn secondary klein" href="/server/{{ s.id }}">Bearbeiten</a> <a class="btn secondary klein" href="/sicherung/{{ s.id }}">Sicherung</a></td></tr>
     {% endfor %}
   </table>
   {% else %}<p class="muted">Noch kein Server eingetragen.</p>{% endif %}

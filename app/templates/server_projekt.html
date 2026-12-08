@@ -56,13 +56,23 @@
     <div class="hint">Gerechnet wie die Anbieter abrechnen: angefangene Stunden × Stundenpreis, je Kalendermonat höchstens der Monatspreis. Die Rechnung des Anbieters kann um Cent abweichen.</div>
   </details>
   {% endif %}
-  {% if not d.geloescht %}
+  {% if d.pausiert %}
+  <div class="info" style="margin-top:12px">⏸ Pausiert seit {{ d.pausiert | int | datum }} – keine Serverkosten. Die Sicherung liegt auf Google Drive.
+    <form method="post" action="/projekt/{{ p.id }}/fortsetzen" style="display:inline"><button>Fortsetzen</button></form>
+    <span class="small muted">legt einen neuen Server gleicher Art an, holt die letzte Sicherung zurück, startet alle Stacks und zieht IP, DNS und Proxy nach</span></div>
+  {% endif %}
+  {% if not d.geloescht and not d.pausiert %}
   <form method="post" action="/projekt/{{ p.id }}/kostensperre" class="row" style="margin-top:12px;align-items:end">
     <div><label for="deckel">Kostendeckel (€)</label><input id="deckel" name="deckel" value="{{ d.deckel or '' }}" style="width:140px"></div>
     <div><label for="ablauf">Spätestens löschen am</label><input id="ablauf" type="date" name="ablauf" value="{{ d.ablauf or '' }}"></div>
     <button class="secondary">Speichern</button>
   </form>
   <div class="warn" style="margin-top:12px">Bei 100 % bzw. am Datum löscht die Automatik den Server samt Daten. Vorher warnt sie im Protokoll und – mit Mailserver unter <a href="/zugaenge#mail">Zugänge</a> – per Mail (wann, steht dort).</div>
+  {% if d.server_id %}<form method="post" action="/projekt/{{ p.id }}/pausieren" class="row" style="margin-top:12px">
+    <input name="bestaetigung" placeholder="Zum Pausieren „{{ p.name }}“ eintippen" style="max-width:280px">
+    <button class="secondary">Pausieren</button>
+    <span class="small muted">sichert auf Google Drive, prüft die Sicherung, löscht dann den Server beim Anbieter (IPv4 geht mit) · <a href="/sicherung/{{ d.server_id }}">Sicherungen</a></span>
+  </form>{% endif %}
   <form method="post" action="/projekt/{{ p.id }}/server-loeschen" class="row" style="margin-top:12px">
     <input name="bestaetigung" placeholder="Zum Löschen „{{ p.name }}“ eintippen" style="max-width:280px">
     <button class="danger">Server jetzt löschen</button>

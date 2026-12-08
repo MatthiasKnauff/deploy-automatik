@@ -248,8 +248,9 @@ class Portainer:
         r = self._req("GET", f"/api/endpoints/{endpoint_id}/docker/containers/{name}/json", ok=(200, 404))
         return r.json() if r.status_code == 200 else None
 
-    def run_helper(self, endpoint_id, name, script, binds, env=None, volumes_from=None, wait=True):
-        """Kurzlebigen Container (docker:cli) auf dem Server starten, z. B. um einen Ordner anzulegen."""
+    def run_helper(self, endpoint_id, name, script, binds, env=None, volumes_from=None, wait=True, host=False):
+        """Kurzlebigen Container (docker:cli) auf dem Server starten, z. B. um einen Ordner anzulegen.
+        host=True: mit Rechten am Server selbst (privilegiert, Prozesse des Servers) – nur für Sicherung/Wiederherstellung."""
         base = f"/api/endpoints/{endpoint_id}/docker"
         self._req("POST", f"{base}/images/create", params={"fromImage": HELPER_IMAGE[0], "tag": HELPER_IMAGE[1]},
                   timeout=600)
@@ -257,7 +258,7 @@ class Portainer:
         body = {"Image": ":".join(HELPER_IMAGE), "Entrypoint": ["sh", "-c"], "Cmd": [script],
                 "Env": [f"{k}={v}" for k, v in (env or {}).items()],
                 "Labels": {"deploy-automatik": "hilfscontainer"},
-                "HostConfig": {"Binds": binds, "VolumesFrom": volumes_from or []}}
+                "HostConfig": {"Binds": binds, "VolumesFrom": volumes_from or [], **({"Privileged": True, "PidMode": "host"} if host else {})}}
         cid = self._req("POST", f"{base}/containers/create", params={"name": name}, json=body).json()["Id"]
         self._req("POST", f"{base}/containers/{cid}/start", ok=(204, 304))
         if not wait:

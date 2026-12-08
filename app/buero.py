@@ -322,9 +322,30 @@ def step_sv_eintragen(c):
 
 # ======================================================= Kostendeckel
 def server_loeschen(pid, grund):
+    """Vor dem Löschen sichern (GO 08.12.2026) – geht die Sicherung nicht, wird NICHT gelöscht (Mail). Ohne Google Drive wie bisher."""
+    from . import gdrive, sicherung
     c = runner.Ctx(pid)
     if c.p.get("geloescht") or not c.p.get("cloud_id"):
         return
+    if gdrive.angemeldet() and c.p.get("server_id") and db.server(c.p["server_id"]):
+        if time.time() - (c.p.get("sicherung_fehler") or 0) < 3600:
+            return   # nach einer gescheiterten Sicherung erst in einer Stunde wieder versuchen (jeder Versuch hält die Container an)
+        try:
+            sicherung._belegen(c.p["server_id"], "sichern")
+            try:
+                g = sicherung.sichern(c.p["server_id"], "vor-dem-loeschen")
+            finally:
+                sicherung._laeuft.pop(c.p["server_id"], None)
+            c.log(f"✓ Vor dem Löschen gesichert ({g / 1e9:.2f} GB auf Google Drive)")
+        except ApiError as ex:
+            c.log(f"✗ Sicherung vor dem Löschen fehlgeschlagen – Server bleibt: {ex}")
+            if not c.p.get("sicherung_fehler"):
+                melden.melden("zugang", f"Server „{c.p['name']}“ NICHT gelöscht", f"Die Kostensperre wollte löschen ({grund}), "
+                              f"aber die Sicherung ging nicht: {ex}\nDer Server läuft weiter und kostet weiter.")
+            c.save(sicherung_fehler=time.time())
+            return
+    else:
+        c.log("Ohne Sicherung gelöscht – Google Drive ist unter Zugänge nicht angemeldet")
     _anbieter(c).loeschen(c.p["cloud_id"], c.p.get("firewall_id"))
     c.save(geloescht=time.time())
     c.log(f"✓ Cloud-Server gelöscht ({grund}) – Kosten bis dahin etwa {kostenrechnung.bisher(c.p):.2f} € brutto")

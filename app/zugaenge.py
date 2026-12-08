@@ -7,7 +7,7 @@ import time
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from . import cloud, db, melden
+from . import cloud, db, gdrive, melden
 from .clients import ApiError, GitHub, Portainer, ProxyManager
 from .main import login_required
 
@@ -129,10 +129,18 @@ def zugaenge():
     pxs = {x["id"]: x for x in db.proxies()}
     servers = [{**s, "stand": st.get(f"server:{s['id']}")} for s in db.servers()]
     proxies = [{**x, "stand": st.get(f"proxy:{x['id']}")} for x in pxs.values()]
+    google = {"eingerichtet": gdrive.eingerichtet(), "angemeldet": gdrive.angemeldet(), "email": gdrive.email(),
+              "client_id": db.get_setting("gdrive_client_id"), "ordner": "", "fehler": ""}
+    if google["angemeldet"]:
+        try:
+            google["ordner"] = gdrive.link_ordner()
+            google["anzahl"] = len(gdrive.dateien(gdrive.ordner_wurzel()))
+        except ApiError as ex:
+            google["fehler"] = str(ex)
     mail = {k: db.get_setting(k) for k in melden.FELDER}
     mail.update(kennwort=bool(db.get_setting("smtp_kennwort")), stand=st.get("smtp"), prozent=melden.schwelle(),
                 anlaesse=[(a, t.format(p=melden.schwelle()), melden.an(a)) for a, t in melden.ANLAESSE])
-    return render_template("zugaenge.html", cloud_z=cloud_z, gh=gh, servers=servers, proxies=proxies, pxs=pxs, jetzt=time.time(), mail=mail)
+    return render_template("zugaenge.html", cloud_z=cloud_z, gh=gh, servers=servers, proxies=proxies, pxs=pxs, jetzt=time.time(), mail=mail, google=google)
 
 
 @bp.post("/zugaenge/pruefen")

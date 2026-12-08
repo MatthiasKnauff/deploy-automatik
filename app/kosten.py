@@ -30,13 +30,18 @@ def _stunden_je_tag(von, bis):
 def verlauf(p, bis=None):
     """Tage [{tag, stunden, betrag, summe, vorschau}] von „seit“ bis jetzt (bzw. bis zum Löschen) – Monatsdeckel eingerechnet.
     bis > jetzt: dahinter die Vorschau (vorschau = True)."""
-    if not p.get("seit"):
+    zeiten = [tuple(x) for x in p.get("abschnitte") or []]   # frühere Laufzeiten (vor einer Pause)
+    jetzt = p.get("geloescht") or (zeiten[-1][1] if p.get("pausiert") and zeiten else time.time())
+    if p.get("seit"):
+        zeiten.append((p["seit"], max(jetzt, bis or 0)))
+    if not zeiten:
         return []
-    jetzt = p.get("geloescht") or time.time()
-    ende = max(jetzt, bis or 0)
     st, mo, ist, imo = _preise(p)
     monat_s, monat_i, summe, out = {}, {}, 0.0, []
-    tage = _stunden_je_tag(p["seit"], ende)
+    tage = {}
+    for von, b in zeiten:
+        for d, h in _stunden_je_tag(von, b).items():
+            tage[d] = tage.get(d, 0) + h
     heute = dt.datetime.fromtimestamp(jetzt, TZ).date()
     for d in sorted(tage):
         h, k = tage[d], (d.year, d.month)
@@ -65,7 +70,7 @@ def monate(tage):
 
 def vorschau(p):
     """Bis wann rechnen und wann die Sperre greift: (bis_ts, sperre_tag, grund) – ohne Sperre 60 Tage, höchstens 400 Tage."""
-    if p.get("geloescht") or not p.get("seit"):
+    if p.get("geloescht") or p.get("pausiert") or not p.get("seit"):
         return None, None, ""
     jetzt = time.time()
     deckel = float(p.get("deckel") or 0)
@@ -97,7 +102,7 @@ def je_monat_alle(projekte):
     m = {}
     for p in projekte:
         d = p["data"]
-        if d.get("kind") != "server" or not d.get("seit"):
+        if d.get("kind") != "server" or not (d.get("seit") or d.get("abschnitte")):
             continue
         for x in monate(verlauf(d)):
             e = m.setdefault(x["monat"], {"monat": x["monat"], "betrag": 0.0, "server": {}})

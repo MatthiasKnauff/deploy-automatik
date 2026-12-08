@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block head %}{% if laeuft %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
+{% block title %}Sicherung {{ srv.name }} – Deploy-Automatik{% endblock %}
+{% block content %}
+<div class="row" style="margin-bottom:12px">
+  <h1 style="margin:0">Sicherung „{{ srv.name }}“</h1>
+  {% if laeuft %}<span class="badge läuft">{{ laeuft }} läuft</span>{% endif %}
+  <span class="spacer"></span>
+  {% if sp %}<a class="btn secondary" href="/projekt/{{ sp.id }}">Zum Server</a>{% endif %}
+  <form method="post" action="/sicherung/{{ srv.id }}/jetzt"><button {{ 'disabled' if laeuft or not google }}>Jetzt sichern</button></form>
+</div>
+{% if not google %}<div class="warn">Erst unter <a href="/zugaenge#gdrive">Zugänge → Google Drive</a> anmelden.</div>{% endif %}
+{% if lauf.text or lauf.fehler %}
+<div class="{{ 'warn' if lauf.fehler else 'info' }}" style="margin-bottom:12px">{% if lauf.fehler %}<strong>Fehlgeschlagen:</strong> <span style="white-space:pre-wrap">{{ lauf.fehler }}</span>{% else %}{{ lauf.text }}{% endif %}</div>
+{% endif %}
+
+<div class="panel">
+  <p class="small muted" style="margin-top:0">Gesichert wird der ganze Server: alle Volumes (Apps, Datenbanken, Portainer, Proxy Manager mit Zertifikaten),
+    verschlüsselt, bevor es zu Google geht. Die Container sind dafür kurz angehalten (je nach Größe einige Minuten).</p>
+  <form method="post" action="/sicherung/{{ srv.id }}/nachts" class="row">
+    <label class="check" style="margin:0"><input type="checkbox" name="an" value="1" {{ 'checked' if nachts }} onchange="this.form.submit()"> nachts um 3:00 sichern, die letzten 7 nächtlichen behalten</label>
+  </form>
+  {% if fehler %}<div class="warn" style="margin-top:10px">{{ fehler }}</div>{% endif %}
+  {% if dateien %}
+  <table style="margin-top:10px">
+    <tr><th>Sicherung</th><th style="text-align:right">Größe</th><th></th></tr>
+    {% for f in dateien %}
+    <tr><td>{{ f.name.replace('.tar.gz.bin', '').replace('_', ' · ', 1).replace('-', '.', 2) }}</td><td style="text-align:right">{{ '%.2f'|format(f.groesse / 1e9) }} GB</td>
+      <td style="text-align:right"><details class="zg-mehr"><summary class="btn secondary klein">Wiederherstellen …</summary>
+        <form method="post" action="/sicherung/{{ srv.id }}/zurueck"><input type="hidden" name="datei" value="{{ f.name }}">
+          <div class="small">Ersetzt alle Volumes auf „{{ srv.name }}“ durch diesen Stand. Docker ist dafür einige Minuten aus; der jetzige Stand bleibt bis zum Erfolg erhalten.</div>
+          <input name="bestaetigung" placeholder="„{{ srv.name }}“ eintippen"><button class="danger klein" {{ 'disabled' if laeuft }}>Wiederherstellen</button></form></details></td></tr>
+    {% endfor %}
+  </table>
+  {% elif google and not fehler %}<p class="muted">Noch keine Sicherung.</p>{% endif %}
+</div>
+{% endblock %}

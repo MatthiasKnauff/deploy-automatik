@@ -936,6 +936,15 @@ from .buero_routen import bp as _buero_bp, client_ip as _buero_client_ip  # noqa
 app.register_blueprint(_buero_bp)
 from .zugaenge import bp as _zugaenge_bp, server_links as _zg_links  # noqa: E402
 app.register_blueprint(_zugaenge_bp)
+from . import sicherung as _sicherung  # noqa: E402
+from .sicherung_routen import bp as _sicherung_bp  # noqa: E402
+app.register_blueprint(_sicherung_bp)
+@app.template_filter("datum")
+def _datum(ts):
+    return time.strftime("%d.%m.%Y %H:%M", time.localtime(ts)) if ts else ""
+
+
 runner.resume()
 runner.poller()
 buero.waechter()
+_sicherung.plan()
