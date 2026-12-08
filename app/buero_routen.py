@@ -85,7 +85,7 @@ def buero_neu():
         if tunnel:
             env.update(WG_KONFIG=wg, DATEISERVER_IP=dsip)
         einmal = {"NOTFALL_ANMELDENAME": admin, "NOTFALL_KENNWORT": kw, "NOTFALL_VORLAEUFIG": "1",
-                  "BUERO_NAME": name, "BUERO_KURZNAME": kurz}
+                  "BUERO_NAME": name, "BUERO_KURZNAME": kurz, "BUERO_MUSTERPROJEKT": "1" if f.get("muster") == "1" else ""}
         if f.get("sich_freigabe", "").strip():
             einmal.update(SICHERUNG_FREIGABE=f["sich_freigabe"].strip(), SICHERUNG_BENUTZER=f.get("sich_benutzer", "").strip(),
                           SICHERUNG_KENNWORT=f.get("sich_kennwort", ""))

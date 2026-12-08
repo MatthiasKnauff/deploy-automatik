@@ -56,6 +56,8 @@
     <div><label for="admin_pw">Startkennwort</label><input id="admin_pw" name="admin_pw" value="{{ pw }}" required minlength="10" autocomplete="off">
       <div class="hint">erzeugt · beim ersten Anmelden setzt das Büro ein eigenes</div></div>
   </div>
+  <label class="check" style="margin-top:12px"><input type="checkbox" name="muster" value="1" {{ 'checked' if f.get('muster', '1') == '1' }}>
+    Musterprojekt zum Ausprobieren anlegen („Musterprojekt Wohnhaus“ mit Bauherrschaft, zwei Firmen und Bauamt – lässt sich jederzeit löschen)</label>
   <p class="small muted" style="margin-bottom:0">Geht nur für den ersten Start in den Stack und wird danach wieder herausgenommen. Kein Mail-Versand – das Startkennwort gibst du selbst weiter (es steht auf der Projektseite, bis du „gesehen“ klickst).</p>
 </div>
 
