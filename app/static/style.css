@@ -131,3 +131,16 @@ details.ordner > summary:hover .umbenennen, .umbenennen:focus-within { opacity: 
 .tunnel-schritte { padding-left: 20px; margin: 10px 0 0; }
 .tunnel-schritte > li { margin-bottom: 14px; }
 .tunnel-schritte > li > ol { margin: 6px 0 0; }
+table.zg { table-layout: fixed; width: 100%; }
+table.zg td { vertical-align: top; }
+.zg .links a { display: inline-block; margin: 0 12px 2px 0; }
+.zg .links span { display: inline-block; margin-right: 10px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.dot.gruen { background: #2e7d32; } .dot.rot { background: var(--err); } .dot.grau { background: #a3a39c; }
+button.klein, .btn.klein { padding: 3px 10px; font-size: 13px; }
+.zg-mehr { display: inline-block; vertical-align: top; }
+.zg-mehr > summary { list-style: none; cursor: pointer; }
+.zg-mehr > summary::-webkit-details-marker { display: none; }
+.zg-mehr[open] { display: block; margin-top: 6px; }
+.zg-mehr form { margin-top: 6px; display: grid; gap: 6px; }
+.rot { color: var(--err); }

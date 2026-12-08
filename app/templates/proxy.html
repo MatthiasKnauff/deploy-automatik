@@ -22,7 +22,7 @@
   <label>E-Mail für Let's Encrypt</label>
   <input name="le_email" value="{{ f.get('le_email') or (px.le_email if px else '') }}">
   <div class="hint">Die App legt normale Proxy-Hosts an (Domain, Ziel, SSL) – nichts unter „Erweitert“.</div>
-  <p class="row"><button>Speichern und prüfen</button> <a href="/einstellungen">Abbrechen</a></p>
+  <p class="row"><button>Speichern und prüfen</button> <a href="/zugaenge">Abbrechen</a></p>
 </form>
 {% if px %}
 <form method="post" action="/proxy/{{ px.id }}/loeschen" onsubmit="return confirm('Proxy Manager aus der Liste entfernen? Die Proxy-Hosts darin bleiben bestehen.')">

@@ -227,7 +227,7 @@ def new_project():
     owner = db.get_setting("github_owner")
     if not servers or not db.get_setting("github_token"):
         flash("Bitte zuerst GitHub und mindestens einen Docker-Server einrichten.", "fehler")
-        return redirect(url_for("settings"))
+        return redirect(url_for("zugaenge.zugaenge"))
     f = request.form
     if request.method == "POST":
         errors = []
@@ -325,7 +325,7 @@ def project(pid):
         return redirect("/")
     steps = db.steps(pid)
     if p["data"].get("kind") == "server":
-        return render_template("server_projekt.html", p=p, d=p["data"], steps=steps, log=db.logs(pid),
+        return render_template("server_projekt.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), anbieter_links=_zg_links(p["data"]),
                                state=_state(pid, steps), kosten=buero.kosten(p["data"]), geheim=buero.geheim(pid), now=time.time(),
                                ich_ip=_buero_client_ip())
     links = _links(p)
@@ -766,36 +766,12 @@ def settings():
                         n += 1
             flash("Standard-Benutzer gespeichert." + (f" Wird in {n} Projekt(en) übernommen (Neustart der Apps)." if n else ""), "ok")
             return redirect(url_for("settings"))
-        if section == "github":
-            if f.get("github_token"):
-                db.set_setting("github_token", f["github_token"].strip())
-            db.set_setting("github_owner", f.get("github_owner", "").strip())
-            try:
-                gh = GitHub(db.get_setting("github_token"))
-                login, scopes = gh.user()
-                if not db.get_setting("github_owner"):
-                    db.set_setting("github_owner", login)
-                msg = f"GitHub verbunden als {login}."
-                if scopes is not None:
-                    missing = [s for s in ("repo", "workflow", "write:packages") if s not in scopes]
-                    if missing:
-                        msg += f" Dem Token fehlen Rechte: {', '.join(missing)}."
-                    optional = [s for s in ("delete_repo", "delete:packages") if s not in scopes]
-                    if optional and not missing:
-                        msg += f" Zum vollständigen Löschen von Projekten fehlen noch: {', '.join(optional)}."
-                flash(msg, "ok" if "fehlen" not in msg else "fehler")
-            except Exception as e:  # noqa: BLE001
-                flash(f"GitHub: {e}", "fehler")
         return redirect(url_for("settings"))
-    s = {k: db.get_setting(k) for k in ("github_owner",)}
-    s["has_token"] = bool(db.get_setting("github_token"))
+    s = {"std_user_name": db.get_setting("std_user_name")}
     s["std_user_name"] = db.get_setting("std_user_name")
     s["has_std_pw"] = bool(db.get_setting("std_user_password"))
-    for k in ("hcloud_token", "do_token", "cloudflare_token"):
-        s["has_" + k] = bool(db.get_setting(k))
     s["buero_quelle"] = db.get_setting("buero_quelle") or buero.QUELLE
-    pxs = {x["id"]: x for x in db.proxies()}
-    return render_template("settings.html", s=s, servers=db.servers(), proxies=list(pxs.values()), pxs=pxs)
+    return render_template("settings.html", s=s)
 
 
 @app.route("/proxy/<int:xid>", methods=["GET", "POST"])
@@ -817,7 +793,7 @@ def proxy_edit(xid):
             flash(f"„{name}“ gespeichert und verbunden ({n} Zertifikate vorhanden).", "ok")
         except Exception as e:  # noqa: BLE001
             flash(f"„{name}“ gespeichert, aber: {e}", "fehler")
-        return redirect(url_for("settings"))
+        return redirect(url_for("zugaenge.zugaenge"))
     certs, cert_error = [], ""
     if px:
         try:
@@ -832,7 +808,7 @@ def proxy_edit(xid):
 def proxy_delete(xid):
     db.delete_proxy(xid)
     flash("Proxy Manager entfernt – betroffene Server nutzen jetzt den ersten eingetragenen.", "ok")
-    return redirect(url_for("settings"))
+    return redirect(url_for("zugaenge.zugaenge"))
 
 
 @app.route("/server/<int:sid>", methods=["GET", "POST"])
@@ -854,7 +830,7 @@ def server_edit(sid):
         sid = db.save_server(sid, name, url, key, endpoint, host, f.get("verify_tls") == "1",
                              int(f.get("npm_id") or 0) or None, f.get("public", "").strip())
         flash(f"Server „{name}“ gespeichert.", "ok")
-        return redirect(url_for("settings"))
+        return redirect(url_for("zugaenge.zugaenge"))
     return render_template("server.html", srv=srv, f={}, proxies=db.proxies())
 
 
@@ -863,7 +839,7 @@ def server_edit(sid):
 def server_delete(sid):
     db.delete_server(sid)
     flash("Server entfernt.", "ok")
-    return redirect(url_for("settings"))
+    return redirect(url_for("zugaenge.zugaenge"))
 
 
 @app.post("/api/portainer/umgebungen")
@@ -916,7 +892,7 @@ def self_setup():
     owner = db.get_setting("github_owner")
     if not servers or not db.get_setting("github_token"):
         flash("Bitte zuerst GitHub und den Docker-Server eintragen, auf dem diese App läuft.", "fehler")
-        return redirect(url_for("settings"))
+        return redirect(url_for("zugaenge.zugaenge"))
     f = request.form
     if request.method == "POST":
         errors = []
@@ -957,6 +933,8 @@ from . import buero  # noqa: E402  (Schritte für Büro und Server melden sich b
 from .buero_routen import bp as _buero_bp, client_ip as _buero_client_ip  # noqa: E402
 
 app.register_blueprint(_buero_bp)
+from .zugaenge import bp as _zugaenge_bp, server_links as _zg_links  # noqa: E402
+app.register_blueprint(_zugaenge_bp)
 runner.resume()
 runner.poller()
 buero.waechter()

@@ -49,7 +49,7 @@ def buero_neu():
     servers = db.servers()
     if not servers or not db.get_setting("github_token"):
         flash("Bitte zuerst GitHub und einen Server einrichten (oder „Server vorbereiten“).", "fehler")
-        return redirect(url_for("buero.server_neu") if db.get_setting("github_token") else url_for("settings"))
+        return redirect(url_for("buero.server_neu") if db.get_setting("github_token") else url_for("zugaenge.zugaenge"))
     f = request.form
     if request.method == "POST":
         fehler = []
@@ -166,7 +166,7 @@ def server_neu():
         if not name:
             fehler.append("Namen für den Server angeben.")
         if art != "eigen" and not tokens.get(art):
-            fehler.append("Für diesen Anbieter fehlt das Token (Einstellungen → Cloud & DNS).")
+            fehler.append("Für diesen Anbieter fehlt das Token (Zugänge).")
         ip = f.get("ip", "").strip()
         if art == "eigen" and not ip:
             fehler.append("IP-Adresse des Servers angeben.")
@@ -271,27 +271,9 @@ def kostensperre(pid):
 @bp.post("/einstellungen/cloud")
 @login_required
 def einstellungen_cloud():
-    f = request.form
-    for k in ("hcloud_token", "do_token", "cloudflare_token"):
-        if f.get(k, "").strip():
-            db.set_setting(k, f[k].strip())
-        if f.get(k + "_weg"):
-            db.set_setting(k, "")
-    db.set_setting("buero_quelle", f.get("buero_quelle", "").strip() or buero.QUELLE)
-    teile = []
-    for k, (cls, name, key) in cloud.ANBIETER.items():
-        if db.get_setting(key):
-            try:
-                cls(db.get_setting(key)).typen()
-                teile.append(f"{name} verbunden")
-            except ApiError as ex:
-                teile.append(f"{name}: {ex}")
-    if db.get_setting("cloudflare_token"):
-        try:
-            teile.append(f"Cloudflare: {len(cloud.Cloudflare(db.get_setting('cloudflare_token')).zonen())} Zonen")
-        except ApiError as ex:
-            teile.append(f"Cloudflare: {ex}")
-    flash("Gespeichert. " + " · ".join(teile), "ok")
+    """Quelle der Büros (Repository des Bauportals) – die Zugänge selbst stehen auf der Seite „Zugänge“."""
+    db.set_setting("buero_quelle", request.form.get("buero_quelle", "").strip() or buero.QUELLE)
+    flash("Gespeichert.", "ok")
     return redirect(url_for("settings"))
 
 

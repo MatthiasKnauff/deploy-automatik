@@ -2,19 +2,10 @@
 {% block content %}
 <h1>Einstellungen</h1>
 
-<div class="panel">
-  <div class="row"><h2 style="margin:0">Docker-Server (Portainer)</h2><span class="spacer"></span><a class="btn secondary" href="/server/neu">Server hinzufügen</a></div>
-  {% if servers %}
-  <table style="margin-top:8px">
-    <tr><th>Name</th><th>Portainer</th><th>Umgebung</th><th>Proxy Manager</th><th>IP-Adresse des Servers <span class="muted small">(Ziel für den Proxy)</span></th><th></th></tr>
-    {% for s in servers %}
-    <tr><td><strong>{{ s.name }}</strong></td><td class="small"><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }}</a></td><td>{{ s.endpoint_id }}</td><td class="small">{{ (pxs[s.npm_id].name if s.npm_id in pxs else (proxies[0].name ~ " (Standard)" if proxies else "–")) }}</td><td>{{ s.host }}{% set u = s.url.split('//')[-1].split('/')[0].split(':')[0] %}{% if u and u != s.host %}<div class="small" style="color:var(--err)">⚠ Portainer läuft auf {{ u }} – prüfen</div>{% endif %}</td>
-      <td style="text-align:right"><a href="/server/{{ s.id }}">Bearbeiten</a></td></tr>
-    {% endfor %}
-  </table>
-  {% else %}
-  <p class="muted">Noch kein Server eingetragen. Trage Docker 1 und Docker 2 ein – beim Projekt wählst du dann, welcher Test und welcher Produktiv ist.</p>
-  {% endif %}
+<div class="panel row">
+  <div><h2 style="margin:0 0 4px">Zugänge</h2>
+  <span class="muted small">Cloud &amp; DNS, GitHub, Docker-Server und Proxy Manager – prüfen, Tokens ersetzen, Links zu den Anbietern.</span></div>
+  <span class="spacer"></span><a class="btn secondary" href="/zugaenge">Zugänge öffnen</a>
 </div>
 
 <div class="panel row">
@@ -41,53 +32,10 @@
 </form>
 
 <form class="panel" method="post" action="/einstellungen/cloud">
-  <div class="row"><h2 style="margin:0">Cloud &amp; DNS</h2><span class="spacer"></span><a class="btn" href="/assistent/cloud">Assistent starten</a></div>
-  <p class="small muted" style="margin-top:0">Für „Server vorbereiten“ (Server bei einem Anbieter anlegen) und „Neues Büro“ (DNS-Eintrag selbst setzen). Die Tokens liegen nur verschlüsselt hier.</p>
-  <div class="grid3">
-    <div><label>Hetzner Cloud – API-Token (Lesen &amp; Schreiben)</label>
-      <input type="password" name="hcloud_token" autocomplete="off" placeholder="{{ '•••••••• gespeichert' if s.has_hcloud_token else 'Projekt → Sicherheit → API-Tokens' }}">
-      <div class="hint">Gilt auch für DNS-Zonen in der Hetzner Console.{% if s.has_hcloud_token %} <label class="check" style="display:inline-flex;margin:0"><input type="checkbox" name="hcloud_token_weg" value="1"> entfernen</label>{% endif %}</div></div>
-    <div><label>DigitalOcean – API-Token</label>
-      <input type="password" name="do_token" autocomplete="off" placeholder="{{ '•••••••• gespeichert' if s.has_do_token else 'API → Tokens (Read/Write)' }}">
-      {% if s.has_do_token %}<div class="hint"><label class="check" style="display:inline-flex;margin:0"><input type="checkbox" name="do_token_weg" value="1"> entfernen</label></div>{% endif %}</div>
-    <div><label>Cloudflare – API-Token (Zone: DNS bearbeiten)</label>
-      <input type="password" name="cloudflare_token" autocomplete="off" placeholder="{{ '•••••••• gespeichert' if s.has_cloudflare_token else 'nur wenn Domains dort liegen' }}">
-      {% if s.has_cloudflare_token %}<div class="hint"><label class="check" style="display:inline-flex;margin:0"><input type="checkbox" name="cloudflare_token_weg" value="1"> entfernen</label></div>{% endif %}</div>
-  </div>
-  <label>Quelle der Büros (Repository des Bauportals)</label>
+  <h2>Quelle der Büros</h2>
+  <label>Repository des Bauportals</label>
   <input name="buero_quelle" value="{{ s.buero_quelle }}" style="max-width:360px">
   <div class="hint">Die Büros holen ihre Compose-Datei aus deploy-prod bzw. deploy-test dieses Repositorys; dessen Images müssen öffentlich sein.</div>
-  <p><button>Speichern und prüfen</button></p>
+  <p><button>Speichern</button></p>
 </form>
-
-<div class="grid2">
-<form class="panel" method="post">
-  <input type="hidden" name="section" value="github">
-  <h2>GitHub</h2>
-  <label>Zugangstoken</label>
-  <input type="password" name="github_token" placeholder="{{ '•••••••• gespeichert – leer lassen zum Behalten' if s.has_token else 'ghp_…' }}" autocomplete="off">
-  <div class="hint">Klassisches Token mit den Rechten <code>repo</code>, <code>workflow</code>, <code>write:packages</code>, zum vollständigen Löschen auch <code>delete:packages</code> und <code>delete_repo</code>
-    (<a href="https://github.com/settings/tokens/new?scopes=repo,workflow,write:packages,delete:packages,delete_repo&description=Deploy-Automatik" target="_blank">hier anlegen</a>).</div>
-  <label>Besitzer der Repositories</label>
-  <input name="github_owner" value="{{ s.github_owner }}" placeholder="leer = dein Benutzer">
-  <div class="hint">Dein Benutzername oder eine Organisation.</div>
-  <p><button>Speichern und prüfen</button></p>
-</form>
-
-<div class="panel">
-  <div class="row"><h2 style="margin:0">Nginx Proxy Manager</h2><span class="spacer"></span><a class="btn secondary" href="/proxy/neu">Hinzufügen</a></div>
-  {% if proxies %}
-  <table style="margin-top:8px">
-    <tr><th>Name</th><th>Adresse</th><th></th></tr>
-    {% for x in proxies %}
-    <tr><td><strong>{{ x.name }}</strong></td><td class="small"><a href="{{ x.url }}" target="_blank" rel="noopener">{{ x.url }}</a></td>
-      <td style="text-align:right"><a href="/proxy/{{ x.id }}">Bearbeiten</a></td></tr>
-    {% endfor %}
-  </table>
-  <div class="hint">Welcher Proxy Manager die Domains eines Servers bekommt, stellst du beim Docker-Server ein.</div>
-  {% else %}
-  <p class="muted">Noch keiner eingetragen – ohne Proxy Manager laufen die Apps nur über IP und Port.</p>
-  {% endif %}
-</div>
-</div>
 {% endblock %}

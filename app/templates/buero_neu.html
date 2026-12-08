@@ -32,7 +32,7 @@
     <div><label for="port">Port auf dem Server</label><input id="port" name="port" value="{{ f.get('port','') }}" inputmode="numeric" placeholder="wird gesucht …"></div>
     <div></div>
   </div>
-  <div class="info" style="margin-top:12px" id="dnsinfo">DNS: Liegt die Zone bei Hetzner oder Cloudflare (Token unter Einstellungen → Cloud &amp; DNS), trägt die Automatik den A-Eintrag selbst ein (<a href="/assistent/cloud">Assistent Cloud &amp; DNS</a>).
+  <div class="info" style="margin-top:12px" id="dnsinfo">DNS: Liegt die Zone bei Hetzner oder Cloudflare (Token unter Zugänge), trägt die Automatik den A-Eintrag selbst ein (<a href="/assistent/cloud">Assistent Cloud &amp; DNS</a>).
     Sonst zeigt sie nach dem Anlegen, welcher Eintrag fehlt, und macht weiter, sobald er stimmt.</div>
   <label class="check" style="margin-top:14px"><input type="checkbox" name="test" value="1" {{ 'checked' if f.get('test') }} id="test"> zusätzlich ein Testserver (bekommt jeden Build vor der Freigabe)</label>
   <div class="grid3" id="testbox" style="display:none">

@@ -256,7 +256,7 @@ def _anbieter(c):
     cls, _, key = cloud.ANBIETER[c.p["anbieter"]]
     token = db.get_setting(key)
     if not token:
-        raise ApiError(f"Kein Zugangstoken für {cloud.ANBIETER[c.p['anbieter']][1]} in den Einstellungen.")
+        raise ApiError(f"Kein Zugangstoken für {cloud.ANBIETER[c.p['anbieter']][1]} unter Zugänge.")
     return cls(token)
 
 

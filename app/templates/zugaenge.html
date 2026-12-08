@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% macro stand(x, da=True) -%}
+  {% if not da %}<span class="dot grau"></span>nicht eingerichtet
+  {% elif not x %}<span class="dot grau"></span>noch nicht geprüft
+  {% else %}<span class="dot {{ 'gruen' if x.ok else 'rot' }}"></span>{{ 'verbunden' if x.ok else 'Störung' }}
+    {% set m = ((jetzt - x.ts) / 60) | int %}
+    <div class="small muted">{{ x.text }} · geprüft {{ 'gerade' if m < 1 else ('vor ' ~ m ~ ' Min.' if m < 120 else 'vor ' ~ (m // 60) ~ ' Std.' if m < 2880 else 'vor ' ~ (m // 1440) ~ ' Tagen') }}</div>
+  {% endif %}
+{%- endmacro %}
+{% macro pruefknopf(k) -%}
+  <form method="post" action="/zugaenge/pruefen" style="display:inline"><input type="hidden" name="k" value="{{ k }}"><button class="secondary klein">Prüfen</button></form>
+{%- endmacro %}
+{% block content %}
+<div class="row"><h1 style="margin:0">Zugänge</h1><span class="spacer"></span>
+  <a class="btn secondary" href="/assistent/cloud">Assistent Cloud &amp; DNS</a>
+  <form method="post" action="/zugaenge/pruefen" style="display:inline"><button>Alle prüfen</button></form></div>
+<p class="small muted">Alle Zugänge an einer Stelle. Tokens und Kennwörter liegen nur verschlüsselt hier und gehen nie an den Browser.
+  „Ersetzen“ prüft das neue Token, bevor es gespeichert wird – ein falsches ersetzt nie ein gutes.</p>
+
+<div class="panel">
+  <h2>Cloud &amp; DNS</h2>
+  <table class="zg">
+    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <tr><th>Anbieter</th><th>Stand</th><th>Beim Anbieter</th><th></th></tr>
+    {% for z in cloud_z %}
+    <tr id="{{ z.k }}"><td><strong>{{ z.name }}</strong><div class="small muted">{{ z.wozu }}</div></td>
+      <td>{{ stand(z.stand, z.da) }}</td>
+      <td class="small links">{% for t, u in z.links %}<a href="{{ u }}" target="_blank" rel="noopener">{{ t }} ↗</a>{% endfor %}
+        {% if not z.da %}<a href="{{ z.neu[1] }}" target="_blank" rel="noopener">{{ z.neu[0] }} ↗</a>{% endif %}</td>
+      <td>{% if z.da %}{{ pruefknopf(z.k) }}{% endif %}
+        <details class="zg-mehr"><summary class="btn secondary klein">{{ 'Token ersetzen …' if z.da else 'Token eintragen …' }}</summary>
+          <form method="post" action="/zugaenge/token"><input type="hidden" name="k" value="{{ z.k }}">
+            <input type="password" name="token" autocomplete="off" placeholder="neues Token" required>
+            <button class="klein">Prüfen und speichern</button></form></details>
+        {% if z.da %}<details class="zg-mehr"><summary class="btn secondary klein rot">Entfernen …</summary>
+          <form method="post" action="/zugaenge/entfernen"><input type="hidden" name="k" value="{{ z.k }}">
+            <div class="small">Nur hier gelöscht – beim Anbieter gilt das Token weiter.</div>
+            <label class="check small"><input type="checkbox" name="trotzdem" value="1"> auch wenn Server es noch brauchen</label>
+            <button class="danger klein">Entfernen</button></form></details>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  <div class="hint">Hetzner: die Console zeigt erst die Projekte – darin Server, Firewalls, DNS und unter Sicherheit die API-Tokens.</div>
+</div>
+
+<div class="panel" id="github_token">
+  <h2>GitHub</h2>
+  <table class="zg">
+    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <tr><td><strong>GitHub</strong><div class="small muted">Repositories, Pipelines, Images</div></td>
+      <td>{{ stand(gh.stand, gh.da) }}{% if gh.owner %}<div class="small muted">Besitzer der Repositories: {{ gh.owner }}</div>{% endif %}</td>
+      <td class="small links">{% for t, u in gh.links %}<a href="{{ u }}" target="_blank" rel="noopener">{{ t }} ↗</a>{% endfor %}
+        {% if gh.owner %}<a href="https://github.com/{{ gh.owner }}?tab=packages" target="_blank" rel="noopener">Packages ↗</a>{% endif %}</td>
+      <td>{% if gh.da %}{{ pruefknopf('github_token') }}{% endif %}
+        <details class="zg-mehr" {{ 'open' if not gh.da }}><summary class="btn secondary klein">{{ 'Token ersetzen …' if gh.da else 'Token eintragen …' }}</summary>
+          <form method="post" action="/zugaenge/token"><input type="hidden" name="k" value="github_token">
+            <input type="password" name="token" autocomplete="off" placeholder="ghp_…">
+            <label class="small">Besitzer der Repositories (leer = dein Benutzer)</label>
+            <input name="github_owner" value="{{ gh.owner }}">
+            <div class="hint">Klassisches Token mit <code>repo</code>, <code>workflow</code>, <code>write:packages</code>, zum vollständigen Löschen auch <code>delete:packages</code>, <code>delete_repo</code>.</div>
+            <button class="klein">Prüfen und speichern</button></form></details></td></tr>
+  </table>
+</div>
+
+<div class="panel">
+  <div class="row"><h2 style="margin:0">Docker-Server (Portainer)</h2><span class="spacer"></span><a class="btn secondary" href="/server/neu">Server hinzufügen</a></div>
+  {% if servers %}
+  <table class="zg" style="margin-top:8px">
+    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <tr><th>Name</th><th>Stand</th><th>Adressen</th><th></th></tr>
+    {% for s in servers %}
+    <tr><td><strong>{{ s.name }}</strong><div class="small muted">Umgebung {{ s.endpoint_id }} · Proxy: {{ (pxs[s.npm_id].name if s.npm_id in pxs else (proxies[0].name ~ " (Standard)" if proxies else "–")) }}</div></td>
+      <td>{{ stand(s.stand) }}</td>
+      <td class="small links"><a href="{{ s.url }}" target="_blank" rel="noopener">Portainer ↗</a><span class="muted">Ziel {{ s.host }}{% if s.public %} · öffentlich {{ s.public }}{% endif %}</span>
+        {% set u = s.url.split('//')[-1].split('/')[0].split(':')[0] %}{% if u and u != s.host %}<div style="color:var(--err)">⚠ Portainer läuft auf {{ u }} – prüfen</div>{% endif %}</td>
+      <td>{{ pruefknopf('server:' ~ s.id) }} <a class="btn secondary klein" href="/server/{{ s.id }}">Bearbeiten</a></td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">Noch kein Server eingetragen.</p>{% endif %}
+</div>
+
+<div class="panel">
+  <div class="row"><h2 style="margin:0">Nginx Proxy Manager</h2><span class="spacer"></span><a class="btn secondary" href="/proxy/neu">Hinzufügen</a></div>
+  {% if proxies %}
+  <table class="zg" style="margin-top:8px">
+    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <tr><th>Name</th><th>Stand</th><th>Adresse</th><th></th></tr>
+    {% for x in proxies %}
+    <tr><td><strong>{{ x.name }}</strong></td><td>{{ stand(x.stand) }}</td>
+      <td class="small links"><a href="{{ x.url }}" target="_blank" rel="noopener">Proxy Manager ↗</a><span class="muted">{{ x.email }}</span></td>
+      <td>{{ pruefknopf('proxy:' ~ x.id) }} <a class="btn secondary klein" href="/proxy/{{ x.id }}">Bearbeiten</a></td></tr>
+    {% endfor %}
+  </table>
+  <div class="hint">Welcher Proxy Manager die Domains eines Servers bekommt, stellst du beim Docker-Server ein.</div>
+  {% else %}<p class="muted">Noch keiner eingetragen – ohne Proxy Manager laufen die Apps nur über IP und Port.</p>{% endif %}
+</div>
+{% endblock %}

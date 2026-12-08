@@ -123,7 +123,7 @@ class Ctx:
         if self._gh is None:
             token = db.get_setting("github_token")
             if not token:
-                raise ApiError("Kein GitHub-Token in den Einstellungen hinterlegt.")
+                raise ApiError("Kein GitHub-Token unter Zugänge hinterlegt.")
             self._gh = GitHub(token)
         return self._gh
 
@@ -138,13 +138,13 @@ class Ctx:
 
     def portainer(self, server):
         if not server:
-            raise ApiError("Der gewählte Docker-Server existiert nicht mehr in den Einstellungen.")
+            raise ApiError("Der gewählte Docker-Server existiert nicht mehr unter Zugänge.")
         return Portainer(server["url"], server["api_key"], server["verify_tls"])
 
     def npm_cfg(self, srv=None, npm_id=None):
         px = db.proxy(npm_id) if npm_id else db.proxy_for_server(srv)
         if not px:
-            raise ApiError("Kein Nginx Proxy Manager in den Einstellungen hinterlegt.")
+            raise ApiError("Kein Nginx Proxy Manager unter Zugänge hinterlegt.")
         return px
 
     def npm(self, srv=None, npm_id=None):

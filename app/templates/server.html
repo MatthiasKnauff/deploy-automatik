@@ -29,7 +29,7 @@
     <option value="">{{ (proxies[0].name ~ ' (Standard: der erste)') if proxies else '– keiner eingetragen –' }}</option>
     {% for x in proxies %}<option value="{{ x.id }}" {{ 'selected' if cur == x.id|string }}>{{ x.name }} – {{ x.url }}</option>{% endfor %}
   </select>
-  <p class="row"><button>Speichern</button> <a href="/einstellungen">Abbrechen</a></p>
+  <p class="row"><button>Speichern</button> <a href="/zugaenge">Abbrechen</a></p>
 </form>
 {% if srv %}
 <form method="post" action="/server/{{ srv.id }}/loeschen" onsubmit="return confirm('Server aus der Liste entfernen?')">

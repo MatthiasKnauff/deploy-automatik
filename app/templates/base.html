@@ -14,7 +14,8 @@
   <nav class="row">
     <a href="/" class="{{ 'active' if request.path == '/' }}">Projekte</a>
     <a href="/neu" class="{{ 'active' if request.path == '/neu' }}">Neues Projekt</a>
-    <a href="/einstellungen" class="{{ 'active' if request.path.startswith('/einstellungen') or request.path.startswith('/server') }}">Einstellungen</a>
+    <a href="/zugaenge" class="{{ 'active' if request.path.startswith('/zugaenge') or request.path.startswith('/server/') or request.path.startswith('/proxy') }}">Zugänge</a>
+    <a href="/einstellungen" class="{{ 'active' if request.path.startswith('/einstellungen') }}">Einstellungen</a>
     <a href="/abmelden">Abmelden</a>
   </nav>
 </div></header>
