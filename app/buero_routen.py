@@ -29,6 +29,13 @@ def _freier_port(srv):
     return port
 
 
+def testadresse(name, srv):
+    """Testnutzung ohne eigene Domain: <name>.<öffentliche IP>.sslip.io zeigt von selbst auf den Server (mit SSL über
+    Let's Encrypt). Ohne öffentliche IP: leer – dann nur http://<Server>:<Port> im eigenen Netz."""
+    ip = (srv.get("public") or "").strip()
+    return f"{name}.{ip.replace('.', '-')}.sslip.io" if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", ip) else ""
+
+
 def _ziel(srv, slug, port, domain, env):
     return {"server_id": srv["id"], "server_name": srv["name"], "host": srv["host"], "host_port": port, "domain": domain,
             "env": env, "poll": 5, "volume_name": "", "data_path": "", "stack_name": slug, "stack_type": "git"}
@@ -54,8 +61,10 @@ def buero_neu():
             fehler.append("Name des Büros angeben.")
         if not srv:
             fehler.append("Server wählen.")
-        if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", dom):
-            fehler.append("Adresse (Domain) angeben, z. B. bauportal.buero.de.")
+        if dom and not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", dom):
+            fehler.append("Adresse (Domain) ungültig, z. B. bauportal.buero.de.")
+        if not dom and srv:   # Testnutzung ohne eigene Domain
+            dom = testadresse(slug, srv)
         if not admin or len(kw) < 10:
             fehler.append("Erstes Konto: Anmeldename und Kennwort (mindestens 10 Zeichen).")
         if any(p["slug"] == slug for p in db.projects()):
@@ -81,7 +90,8 @@ def buero_neu():
             for x in fehler:
                 flash(x, "fehler")
             return render_template("buero_neu.html", servers=servers, f=f, pw=kw or cloud.kennwort(20), alle_ordner=_alle_ordner())
-        env = {"INSTANZ": slug, "DB_PASSWORT": secrets.token_urlsafe(24), "BAUPORTAL_URL": f"https://{dom}", "OFFICE_HOST": dom}
+        env = {"INSTANZ": slug, "DB_PASSWORT": secrets.token_urlsafe(24),
+               "BAUPORTAL_URL": f"https://{dom}" if dom else f"http://{srv['host']}:{port}", "OFFICE_HOST": dom}
         if tunnel:
             env.update(WG_KONFIG=wg, DATEISERVER_IP=dsip)
         einmal = {"NOTFALL_ANMELDENAME": admin, "NOTFALL_KENNWORT": kw, "NOTFALL_VORLAEUFIG": "1",
@@ -103,11 +113,12 @@ def buero_neu():
                     "BAUPORTAL_URL": f"https://{tdom}" if tdom else "", "OFFICE_HOST": tdom}
             data["test"] = _ziel(tsrv, slug + "-test", tport, tdom, tenv)
             geheim["test"] = {k: v for k, v in einmal.items() if not k.startswith("SICHERUNG_")}   # Testserver legt nichts ab
-        pdom = re.sub(r"^https?://", "", f.get("partner_domain", "").strip().lower()).rstrip("/")
-        if f.get("partner") == "1" and pdom:
+        pdom = re.sub(r"^https?://", "", f.get("partner_domain", "").strip().lower()).rstrip("/") or testadresse(slug + "-partner", srv)
+        if f.get("partner") == "1":
             pport = max(port, data["test"]["host_port"] if data["test"] and data["test"]["server_id"] == srv["id"] else 0, _freier_port(srv)) + 1
             data["partner"] = {**_ziel(srv, slug + "-partner", pport, pdom,
-                                       {"INSTANZ": slug + "-partner", "DB_PASSWORT": secrets.token_urlsafe(24), "ADRESSE": f"https://{pdom}"}),
+                                       {"INSTANZ": slug + "-partner", "DB_PASSWORT": secrets.token_urlsafe(24),
+                                        "ADRESSE": f"https://{pdom}" if pdom else f"http://{srv['host']}:{pport}"}),
                                "volume_name": slug + "-partner", "ref": "refs/heads/deploy-prod", "compose_file": "partnerportal.yml"}
         pid = db.create_project(name, slug, data, buero.buero_schritte(bool(data["test"]), bool(data.get("partner"))))
         buero.geheim_setzen(pid, geheim)
@@ -284,3 +295,61 @@ def einstellungen_cloud():
             teile.append(f"Cloudflare: {ex}")
     flash("Gespeichert. " + " · ".join(teile), "ok")
     return redirect(url_for("settings"))
+
+
+# ------------------------------------------------------------- Assistent Cloud & DNS
+@bp.get("/assistent/cloud")
+@login_required
+def assistent_cloud():
+    da = {k: bool(db.get_setting(k)) for k in ("hcloud_token", "do_token", "cloudflare_token")}
+    return render_template("assistent_cloud.html", da=da, quelle=buero.quelle())
+
+
+@bp.post("/api/assistent/pruefen")
+@login_required
+def assistent_pruefen():
+    """Token prüfen und – nur wenn es geht – verschlüsselt speichern. Leeres Token: das gespeicherte prüfen."""
+    j = request.get_json(force=True)
+    art, token = j.get("art"), (j.get("token") or "").strip()
+    key = {"hetzner": "hcloud_token", "do": "do_token", "cloudflare": "cloudflare_token"}.get(art)
+    if not key:
+        return jsonify(ok=False, text="unbekannt")
+    token = token or db.get_setting(key)
+    if not token:
+        return jsonify(ok=False, text="Bitte das Token einfügen.")
+    try:
+        teile = []
+        if art in ("hetzner", "do"):
+            typen = cloud.ANBIETER[art][0](token).typen()
+            teile.append(f"{len({t['name'] for t in typen})} passende Servertypen in {len({t['ort'] for t in typen})} Standorten")
+        if art in ("hetzner", "cloudflare"):
+            api = cloud.Hetzner(token) if art == "hetzner" else cloud.Cloudflare(token)
+            try:
+                z = api.zonen()
+                teile.append("DNS-Zonen: " + (", ".join(z[:6]) + (" …" if len(z) > 6 else "") if z else "keine"))
+            except ApiError as ex:
+                if art == "cloudflare":
+                    raise
+                teile.append(f"DNS-Zonen nicht lesbar ({ex})")
+    except ApiError as ex:
+        return jsonify(ok=False, text=str(ex))
+    db.set_setting(key, token)
+    return jsonify(ok=True, text="Verbunden · " + " · ".join(teile))
+
+
+@bp.get("/api/assistent/images")
+@login_required
+def assistent_images():
+    owner, name = buero.quelle().split("/", 1)
+    from .clients import GitHub
+    gh = GitHub(db.get_setting("github_token"))
+    out = []
+    for teil in buero.IMAGES:
+        n = name + teil
+        try:
+            r = gh._req("GET", f"/users/{owner}/packages/container/{n}", ok=(200, 404))
+            st = r.json().get("visibility") if r.status_code == 200 else "fehlt"
+        except ApiError as ex:
+            st = f"nicht lesbar ({ex})"
+        out.append({"name": n, "stand": st, "link": f"https://github.com/users/{owner}/packages/container/{n}/settings"})
+    return jsonify(images=out)

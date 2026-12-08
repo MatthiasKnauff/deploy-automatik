@@ -7,9 +7,9 @@
   <div class="wahl">
     <label><input type="radio" name="anbieter" value="eigen" {{ 'checked' if f.get('anbieter','eigen') == 'eigen' }}><strong>Eigener Server</strong><br><span class="muted small">Debian/Ubuntu im Büro oder bei einem beliebigen Anbieter</span></label>
     <label><input type="radio" name="anbieter" value="hetzner" {{ 'checked' if f.get('anbieter') == 'hetzner' }} {{ '' if tokens.hetzner else 'disabled' }}><strong>Hetzner Cloud</strong><br>
-      <span class="muted small">{{ 'Token hinterlegt' if tokens.hetzner else 'erst Token unter Einstellungen → Cloud & DNS' }} · Rechenzentren in Deutschland</span></label>
+      <span class="muted small">{{ 'Token hinterlegt' if tokens.hetzner else 'erst einrichten:' }}{% if not tokens.hetzner %} <a href="/assistent/cloud">Assistent</a>{% endif %} · Rechenzentren in Deutschland</span></label>
     <label><input type="radio" name="anbieter" value="do" {{ 'checked' if f.get('anbieter') == 'do' }} {{ '' if tokens.do else 'disabled' }}><strong>DigitalOcean</strong><br>
-      <span class="muted small">{{ 'Token hinterlegt' if tokens.do else 'erst Token unter Einstellungen → Cloud & DNS' }} · US-Anbieter (Frankfurt möglich)</span></label>
+      <span class="muted small">{{ 'Token hinterlegt' if tokens.do else 'erst einrichten:' }}{% if not tokens.do %} <a href="/assistent/cloud">Assistent</a>{% endif %} · US-Anbieter (Frankfurt möglich)</span></label>
   </div>
   <div class="grid3">
     <div><label for="name">Name des Servers</label><input id="name" name="name" value="{{ f.get('name','') }}" required placeholder="bp-beispiel-1"></div>

@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 style="margin-bottom:4px">Assistent: Cloud &amp; DNS einrichten</h1>
+<p class="muted" style="margin-top:0">Für „Server vorbereiten“ bei einem Anbieter und „Neues Büro“ mit eigenem DNS-Eintrag. Jedes Token wird gleich geprüft und nur verschlüsselt gespeichert.</p>
+
+<div class="row" id="leiste" style="gap:6px;margin-bottom:16px"></div>
+
+<div class="panel schritt" data-s="wahl">
+  <h2>Was brauchst du?</h2>
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <label class="check"><input type="checkbox" data-w="hetzner" {{ 'checked' if da.hcloud_token or not (da.do_token or da.cloudflare_token) }}> Server bei Hetzner anlegen bzw. Domains liegen bei Hetzner DNS <span class="muted small">(empfohlen, Rechenzentren in Deutschland)</span></label>
+    <label class="check"><input type="checkbox" data-w="do" {{ 'checked' if da.do_token }}> Server bei DigitalOcean anlegen</label>
+    <label class="check"><input type="checkbox" data-w="cloudflare" {{ 'checked' if da.cloudflare_token }}> Meine Domains liegen bei Cloudflare</label>
+    <label class="check"><input type="checkbox" checked disabled> Images des Bauportals prüfen <span class="muted small">(immer)</span></label>
+  </div>
+  <p class="small muted" style="margin-bottom:0">Domains bei IONOS, Strato &amp; Co.: kein Token nötig – beim Büro zeigt die Automatik, welchen A-Eintrag du dort anlegst. Ganz ohne Domain geht es auch (Testadresse).</p>
+</div>
+
+<div class="panel schritt" data-s="hetzner">
+  <h2>Hetzner</h2>
+  <ol class="small">
+    <li>Noch kein Konto? <a href="https://accounts.hetzner.com/signUp" target="_blank" rel="noopener">Bei Hetzner registrieren ↗</a> – über den Empfehlungslink eines Bestandskunden gibt es 20 € Startguthaben.</li>
+    <li><a href="https://console.hetzner.com/projects" target="_blank" rel="noopener">console.hetzner.com ↗</a> öffnen und ein Projekt anlegen, z. B. „Bauportal-Büros“.</li>
+    <li>Im Projekt: <strong>Sicherheit → API-Tokens → API-Token generieren</strong>, Beschreibung „Deploy-Automatik“, Rechte <strong>Lesen &amp; Schreiben</strong>.</li>
+    <li>Das Token wird nur einmal angezeigt – kopieren und hier einfügen. Liegen deine Domains in diesem Projekt (DNS), setzt die Automatik die Einträge selbst.</li>
+  </ol>
+  <div class="row" style="flex-wrap:nowrap"><input type="password" data-t="hetzner" placeholder="{{ '•••••••• gespeichert – leer lassen und prüfen' if da.hcloud_token else 'Token einfügen' }}" autocomplete="off"><button type="button" data-p="hetzner">Prüfen</button></div>
+  <div class="ergebnis" data-e="hetzner"></div>
+</div>
+
+<div class="panel schritt" data-s="do">
+  <h2>DigitalOcean</h2>
+  <ol class="small">
+    <li><a href="https://cloud.digitalocean.com/registrations/new" target="_blank" rel="noopener">Konto anlegen ↗</a> bzw. anmelden.</li>
+    <li><a href="https://cloud.digitalocean.com/account/api/tokens" target="_blank" rel="noopener">API → Tokens ↗</a> → „Generate New Token“, Rechte <strong>Full Access</strong> (bzw. Droplets lesen/schreiben).</li>
+    <li>Token hier einfügen. Hinweis: US-Anbieter – fürs Büro den Standort Frankfurt wählen und den Auftragsverarbeitungsvertrag prüfen.</li>
+  </ol>
+  <div class="row" style="flex-wrap:nowrap"><input type="password" data-t="do" placeholder="{{ '•••••••• gespeichert – leer lassen und prüfen' if da.do_token else 'Token einfügen' }}" autocomplete="off"><button type="button" data-p="do">Prüfen</button></div>
+  <div class="ergebnis" data-e="do"></div>
+</div>
+
+<div class="panel schritt" data-s="cloudflare">
+  <h2>Cloudflare</h2>
+  <ol class="small">
+    <li><a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">Mein Profil → API-Tokens ↗</a> → „Token erstellen“.</li>
+    <li>Vorlage <strong>„DNS-Zone bearbeiten“</strong>, Zonen: alle oder die der Büros.</li>
+    <li>Token hier einfügen – die Prüfung zeigt die Zonen, die die Automatik bedienen kann.</li>
+  </ol>
+  <div class="row" style="flex-wrap:nowrap"><input type="password" data-t="cloudflare" placeholder="{{ '•••••••• gespeichert – leer lassen und prüfen' if da.cloudflare_token else 'Token einfügen' }}" autocomplete="off"><button type="button" data-p="cloudflare">Prüfen</button></div>
+  <div class="ergebnis" data-e="cloudflare"></div>
+</div>
+
+<div class="panel schritt" data-s="images">
+  <h2>Images des Bauportals öffentlich</h2>
+  <p class="small" style="margin-top:0">Die Server der Büros holen die Images von {{ quelle }} ohne Zugang zu deinem GitHub-Konto. Privat gestellte Images startet dort nichts.</p>
+  <table class="small" id="images"><tr><td class="muted">wird geprüft …</td></tr></table>
+  <p><button type="button" class="secondary" id="imgneu">Erneut prüfen</button></p>
+</div>
+
+<div class="panel schritt" data-s="fertig">
+  <h2>Fertig</h2>
+  <ul class="small" id="zusammen"></ul>
+  <p class="row"><a class="btn secondary" href="/server-vorbereiten">Server vorbereiten</a> <a class="btn" href="/buero/neu">Neues Büro</a></p>
+</div>
+
+<p class="row"><button type="button" class="secondary" id="zurueck">Zurück</button><span class="spacer"></span><button type="button" id="weiter">Weiter</button></p>
+
+<style>
+.ergebnis { margin-top: 10px; font-size: 14px; } .ergebnis.ok { padding: 8px 12px; background: var(--ok-bg); color: var(--ok); border-radius: 6px; }
+.ergebnis.err { padding: 8px 12px; background: var(--err-bg); color: var(--err); border-radius: 6px; }
+.stufe { padding: 5px 12px; border-radius: 14px; background: #fff; border: 1px solid var(--line); font-size: 14px; }
+.stufe.on { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; } .stufe.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-bg); }
+</style>
+<script>
+const NAMEN = {wahl: 'Was brauchst du?', hetzner: 'Hetzner', do: 'DigitalOcean', cloudflare: 'Cloudflare', images: 'Images', fertig: 'Fertig'};
+const ok = {};
+let i = 0, zuletzt = '';
+const folge = () => ['wahl', ...[...document.querySelectorAll('[data-w]')].filter((c) => c.checked).map((c) => c.dataset.w), 'images', 'fertig'];
+function zeigen() {
+  const f = folge(); i = Math.min(i, f.length - 1);
+  document.querySelectorAll('.schritt').forEach((s) => { s.style.display = s.dataset.s === f[i] ? 'block' : 'none'; });
+  document.getElementById('leiste').innerHTML = f.map((k, n) => '<span class="stufe ' + (n === i ? 'on' : (ok[k] || n < i && !(k in ok)) ? 'ok' : '') + '">' + (ok[k] ? '✓ ' : '') + (n + 1) + ' ' + NAMEN[k] + '</span>').join('');
+  document.getElementById('zurueck').style.visibility = i ? 'visible' : 'hidden';
+  document.getElementById('weiter').style.display = f[i] === 'fertig' ? 'none' : '';
+  document.getElementById('weiter').textContent = 'Weiter: ' + NAMEN[f[i + 1]];
+  if (f[i] === 'images' && zuletzt !== 'images') images();
+  zuletzt = f[i];
+  if (f[i] === 'fertig') document.getElementById('zusammen').innerHTML = f.slice(1, -1).map((k) => '<li>' + NAMEN[k] + ': ' + (ok[k] ? '✓ ' + ok[k] : 'nicht geprüft') + '</li>').join('');
+}
+document.getElementById('weiter').addEventListener('click', () => { i++; zeigen(); });
+document.getElementById('zurueck').addEventListener('click', () => { i--; zeigen(); });
+document.querySelectorAll('[data-w]').forEach((c) => c.addEventListener('change', zeigen));
+document.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', async () => {
+  const art = b.dataset.p, e = document.querySelector('[data-e="' + art + '"]');
+  e.className = 'ergebnis'; e.textContent = 'wird geprüft …'; b.disabled = true;
+  const r = await fetch('/api/assistent/pruefen', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({art, token: document.querySelector('[data-t="' + art + '"]').value})});
+  const j = await r.json(); b.disabled = false;
+  e.className = 'ergebnis ' + (j.ok ? 'ok' : 'err'); e.textContent = (j.ok ? '✓ ' : '✗ ') + j.text;
+  if (j.ok) { ok[art] = j.text.replace(/^Verbunden · /, ''); document.querySelector('[data-t="' + art + '"]').value = ''; }
+  zeigen();
+}));
+async function images() {
+  const t = document.getElementById('images'); t.innerHTML = '<tr><td class="muted">wird geprüft …</td></tr>';
+  const j = await (await fetch('/api/assistent/images')).json();
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  t.innerHTML = j.images.map((x) => '<tr><td style="padding:3px 16px 3px 0">' + esc(x.name) + '</td><td>' + (x.stand === 'public' ? '<span style="color:var(--ok)">✓ öffentlich</span>'
+    : '<span style="color:var(--err)">✗ ' + (x.stand === 'private' ? 'privat' : esc(x.stand)) + '</span> – <a href="' + esc(x.link) + '" target="_blank" rel="noopener">Package settings ↗</a> → Change visibility → Public') + '</td></tr>').join('');
+  const alle = j.images.every((x) => x.stand === 'public' || x.stand === 'fehlt');
+  if (alle) ok.images = 'alle öffentlich'; else delete ok.images;
+  zeigen();
+}
+document.getElementById('imgneu').addEventListener('click', images);
+zeigen();
+</script>
+{% endblock %}

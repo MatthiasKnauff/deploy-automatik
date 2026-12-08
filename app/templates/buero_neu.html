@@ -27,11 +27,12 @@
     <a href="/server-vorbereiten" class="panel" style="margin:0;padding:12px 14px;border-style:dashed"><strong>＋ Neuen Server vorbereiten …</strong><br><span class="muted small">eigener Server, Hetzner oder DigitalOcean</span></a>
   </div>
   <div class="grid3">
-    <div><label for="domain">Adresse (Domain)</label><input id="domain" name="domain" value="{{ f.get('domain','') }}" required placeholder="bauportal.beispiel-architekten.de"></div>
+    <div><label for="domain">Adresse (Domain)</label><input id="domain" name="domain" value="{{ f.get('domain','') }}" placeholder="bauportal.beispiel-architekten.de">
+      <div class="hint" id="testadr">leer = Testnutzung ohne eigene Domain</div></div>
     <div><label for="port">Port auf dem Server</label><input id="port" name="port" value="{{ f.get('port','') }}" inputmode="numeric" placeholder="wird gesucht …"></div>
     <div></div>
   </div>
-  <div class="info" style="margin-top:12px" id="dnsinfo">DNS: Liegt die Zone bei Hetzner oder Cloudflare (Token unter Einstellungen → Cloud &amp; DNS), trägt die Automatik den A-Eintrag selbst ein.
+  <div class="info" style="margin-top:12px" id="dnsinfo">DNS: Liegt die Zone bei Hetzner oder Cloudflare (Token unter Einstellungen → Cloud &amp; DNS), trägt die Automatik den A-Eintrag selbst ein (<a href="/assistent/cloud">Assistent Cloud &amp; DNS</a>).
     Sonst zeigt sie nach dem Anlegen, welcher Eintrag fehlt, und macht weiter, sobald er stimmt.</div>
   <label class="check" style="margin-top:14px"><input type="checkbox" name="test" value="1" {{ 'checked' if f.get('test') }} id="test"> zusätzlich ein Testserver (bekommt jeden Build vor der Freigabe)</label>
   <div class="grid3" id="testbox" style="display:none">
@@ -44,7 +45,7 @@
   <h2>Partnerportal <span class="muted small" style="font-weight:400">(für Firmen und Bauherrschaft: Angebote, Pläne, Termine)</span></h2>
   <label class="check"><input type="checkbox" name="partner" value="1" id="partner" {{ 'checked' if f.get('partner', '1') == '1' }}> mit anlegen – auf demselben Server, eigene Datenbank, eigene Adresse</label>
   <div class="grid3" id="partnerbox">
-    <div><label for="partner_domain">Adresse des Partnerportals</label><input id="partner_domain" name="partner_domain" value="{{ f.get('partner_domain','') }}" placeholder="partner.beispiel-architekten.de"></div>
+    <div><label for="partner_domain">Adresse des Partnerportals</label><input id="partner_domain" name="partner_domain" value="{{ f.get('partner_domain','') }}" placeholder="leer = wie oben (Testadresse bzw. Port)"></div>
   </div>
   <p class="small muted" style="margin-bottom:0">Holt dieselbe Fassung wie das Bauportal (partnerportal.yml aus deploy-prod). Gekoppelt wird danach im Bauportal: Verwaltung → Partnerportal → Verbinden (steht auf dem Übergabeblatt).</p>
 </div>
@@ -108,10 +109,18 @@ async function port() {
   const s = document.querySelector('[data-server]:checked'); if (!s || $('#port').dataset.hand) return;
   const j = await (await fetch('/api/freier-port?server=' + s.value)).json();
   if (j.port) $('#port').value = j.port;
+  PUBLIC = j.public || ''; testadr();
 }
 document.querySelectorAll('[data-server]').forEach((r) => r.addEventListener('change', port));
 $('#port').addEventListener('input', () => { $('#port').dataset.hand = '1'; });
-if (!$('#port').value) port();
+let PUBLIC = '';
+function testadr() {
+  const slug = $('#slug').value || 'bp-…', ip = PUBLIC.match(/^\d+\.\d+\.\d+\.\d+$/) ? PUBLIC : '';
+  $('#testadr').textContent = $('#domain').value.trim() ? '' : (ip ? 'leer = Testadresse https://' + slug + '.' + ip.replace(/\./g, '-') + '.sslip.io (mit SSL, ohne eigene Domain)'
+    : 'leer = nur im eigenen Netz über http://Server:Port (Server ohne öffentliche Adresse)');
+}
+['domain', 'slug', 'name'].forEach((i) => $('#' + i).addEventListener('input', testadr));
+port();
 $('#name').addEventListener('input', () => {
   if ($('#slug').dataset.hand) return;
   $('#slug').value = 'bp-' + $('#name').value.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')

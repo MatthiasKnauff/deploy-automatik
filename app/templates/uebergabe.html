@@ -16,7 +16,7 @@ td { padding: 4px 16px 4px 0; vertical-align: top; } .m { color: #555; }
 <div class="m">{{ p.name }}</div>
 <h2>Zugang</h2>
 <table>
-<tr><td class="m">Adresse</td><td><strong>https://{{ d.prod.domain }}</strong></td></tr>
+<tr><td class="m">Adresse</td><td><strong>{{ ('https://' ~ d.prod.domain) if d.prod.domain else ('http://' ~ d.prod.host ~ ':' ~ d.prod.host_port) }}</strong></td></tr>
 <tr><td class="m">Anmeldename</td><td><strong>{{ d.admin }}</strong></td></tr>
 <tr><td class="m">Kennwort</td><td>Startkennwort erhalten Sie getrennt. Beim ersten Anmelden vergeben Sie ein eigenes.</td></tr>
 </table>
@@ -26,7 +26,7 @@ td { padding: 4px 16px 4px 0; vertical-align: top; } .m { color: #555; }
 <li>Verwaltung → Büro: Anschrift, Telefon, Logo und Briefbogen eintragen.</li>
 <li>Verwaltung → Ablage: Freigabe des Dateiservers eintragen{% if d.dateiserver == 'tunnel' %} (erreichbar über den Tunnel zur FRITZ!Box){% endif %}.</li>
 <li>Verwaltung → Benutzer: Kolleginnen und Kollegen anlegen.</li>
-{% if d.partner %}<li>Verwaltung → Partnerportal → Verbinden: Adresse <strong>https://{{ d.partner.domain }}</strong> – danach erreichen Firmen und Bauherrschaft dort ihre Freigaben.</li>{% endif %}
+{% if d.partner %}<li>Verwaltung → Partnerportal → Verbinden: Adresse <strong>{{ ('https://' ~ d.partner.domain) if d.partner.domain else ('http://' ~ d.partner.host ~ ':' ~ d.partner.host_port) }}</strong> – danach erreichen Firmen und Bauherrschaft dort ihre Freigaben.</li>{% endif %}
 <li>Verwaltung → Datensicherung: prüfen, ob die nächtliche Sicherung läuft.</li>
 </ol>
 <p class="m" style="margin-top:28px;font-size:10pt">Updates kommen automatisch. Daten liegen auf dem eigenen Server des Büros{% if d.dateiserver == 'tunnel' %}; der Dateiserver bleibt im Büro{% endif %}.</p>

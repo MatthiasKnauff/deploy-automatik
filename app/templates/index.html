@@ -41,7 +41,7 @@
     {% for p in bueros %}{% set d = p.data %}
     <tr><td><a href="/projekt/{{ p.id }}"><strong>{{ p.name }}</strong></a><br><span class="muted small">{{ d.slug }}{% if d.test %} · mit Test{% endif %}</span></td>
       <td class="small">{{ d.prod.server_name }} :{{ d.prod.host_port }}</td>
-      <td class="small"><a href="https://{{ d.prod.domain }}" target="_blank" rel="noopener">{{ d.prod.domain }}</a></td>
+      <td class="small"><a href="{{ ('https://' ~ d.prod.domain) if d.prod.domain else ('http://' ~ d.prod.host ~ ':' ~ d.prod.host_port) }}" target="_blank" rel="noopener">{{ d.prod.domain or (d.prod.host ~ ':' ~ d.prod.host_port) }}</a></td>
       <td class="small">{{ 'Tunnel zur FRITZ!Box' if d.dateiserver == 'tunnel' else 'im Büronetz' }}</td>
       <td><span class="badge {{ p.state[0] }}">{{ p.state[1] }}</span></td></tr>
     {% endfor %}

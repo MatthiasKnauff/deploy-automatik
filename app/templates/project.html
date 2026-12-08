@@ -43,7 +43,7 @@
 {% if start %}
 <div class="panel">
   <div class="row"><div><strong>Übergabe ans Büro</strong><br>
-    <span class="small">Adresse <a href="https://{{ d.prod.domain }}" target="_blank" rel="noopener">{{ d.prod.domain }}</a> · Anmeldename <code>{{ d.admin }}</code> · Startkennwort <code>{{ start }}</code></span><br>
+    <span class="small">Adresse <a href="{{ ('https://' ~ d.prod.domain) if d.prod.domain else ('http://' ~ d.prod.host ~ ':' ~ d.prod.host_port) }}" target="_blank" rel="noopener">{{ ('https://' ~ d.prod.domain) if d.prod.domain else ('http://' ~ d.prod.host ~ ':' ~ d.prod.host_port) }}</a> · Anmeldename <code>{{ d.admin }}</code> · Startkennwort <code>{{ start }}</code></span><br>
     <span class="muted small">Beim ersten Anmelden setzt das Büro ein eigenes Kennwort. Das Startkennwort gibst du selbst weiter (nicht per Mail aus der Automatik).</span></div>
     <span class="spacer"></span>
     <a class="btn secondary" href="/projekt/{{ p.id }}/uebergabe" target="_blank">Übergabeblatt (ohne Kennwort)</a>
