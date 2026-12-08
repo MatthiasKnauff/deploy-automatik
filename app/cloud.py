@@ -152,6 +152,7 @@ class Hetzner(_Api):
         return self._req("POST", "/firewalls", json={"name": name, "rules": self._regeln(ips)}).json()["firewall"]["id"]
 
     def firewall_setzen(self, firewall_id, ips):
+        """ips leer = 9443 und 81 für alle offen (nur „auf Zeit öffnen“ ruft das so)."""
         self._req("POST", f"/firewalls/{firewall_id}/actions/set_rules", json={"rules": self._regeln(ips)})
 
     def anlegen(self, name, typ, ort, user_data, firewall_id=None):

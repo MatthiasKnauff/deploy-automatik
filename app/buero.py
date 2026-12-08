@@ -246,7 +246,7 @@ def server_loeschen(pid, grund):
             db.add_log(p["id"], f"⚠ Der Cloud-Server „{c.p['name']}“ wurde gelöscht ({grund}) – dieses Büro läuft nicht mehr")
 
 
-def waechter(intervall=300):
+def waechter(intervall=60):
     """Kostendeckel und Ablaufdatum der Cloud-Server: Warnung bei 80 %, bei 100 % bzw. Ablauf löschen (nur das stoppt die Kosten)."""
     def loop():
         while True:
@@ -255,6 +255,10 @@ def waechter(intervall=300):
                     d = p["data"]
                     if d.get("kind") != "server" or not d.get("cloud_id") or d.get("geloescht"):
                         continue
+                    if d.get("offen_bis") and time.time() > d["offen_bis"]:   # „für alle öffnen“ ist abgelaufen
+                        cloud.Hetzner(db.get_setting("hcloud_token")).firewall_setzen(d["firewall_id"], d.get("frei_ips") or [])
+                        db.update_project_data(p["id"], offen_bis=None)
+                        db.add_log(p["id"], "Firewall: Stunde abgelaufen – wieder nur für die freigeschalteten Adressen")
                     k, deckel = kosten(d), float(d.get("deckel") or 0)
                     abgelaufen = d.get("ablauf") and time.strftime("%Y-%m-%d") > d["ablauf"]
                     if (deckel and k >= deckel) or abgelaufen:

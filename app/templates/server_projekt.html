@@ -71,6 +71,15 @@
         {% if not (ich_ip and ich_ip not in (d.frei_ips or [])) %}<button class="secondary">Freischalten</button>{% endif %}
       </form>
       {% if not ich_ip %}<div class="hint">Deine öffentliche Adresse sieht die Automatik hier nicht (du bist im selben Netz). Sie steht z. B. auf <a href="https://www.wieistmeineip.de" target="_blank" rel="noopener">wieistmeineip.de</a>.</div>{% endif %}
+      <form method="post" action="/projekt/{{ p.id }}/offen" class="row" style="margin-top:8px">
+        {% if d.offen_bis and d.offen_bis > now %}
+        <span style="color:var(--err)"><strong>Gerade für alle offen</strong> – noch etwa {{ ((d.offen_bis - now) / 60)|round|int }} Min., dann schließt die Automatik wieder.</span>
+        <button class="secondary" name="aktion" value="zu">Jetzt schließen</button>
+        {% else %}
+        <button class="secondary" name="aktion" value="auf">Für alle öffnen (1 Stunde)</button>
+        <span class="small muted">Dann reicht das Kennwort – danach wieder nur die Adressen oben.</span>
+        {% endif %}
+      </form>
       {% if d.frei_ips and d.frei_ips|length > 1 %}<form method="post" action="/projekt/{{ p.id }}/freischalten" class="row" style="margin-top:6px">
         <span class="small muted">Wieder entfernen:</span>{% for x in d.frei_ips[1:] %}<button class="secondary" name="weg" value="{{ x }}" style="padding:2px 8px">✕ {{ x }}</button>{% endfor %}</form>{% endif %}
     </div>

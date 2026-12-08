@@ -405,3 +405,26 @@ def freischalten(pid):
     db.add_log(pid, "Firewall: Portainer und Proxy-Manager-Verwaltung erreichbar von " + ", ".join(ips))
     flash(("Freigeschaltet: " + neu) if neu else ("Entfernt: " + weg), "ok")
     return redirect(url_for("project", pid=pid))
+
+
+OFFEN_SEKUNDEN = 3600
+
+
+@bp.post("/projekt/<int:pid>/offen")
+@login_required
+def offen_auf_zeit(pid):
+    """Portainer und Proxy-Manager-Verwaltung für eine Stunde für alle öffnen (aktion=auf) bzw. sofort wieder schließen (aktion=zu)."""
+    p = db.project(pid)
+    d = p["data"] if p else {}
+    if not d.get("firewall_id"):
+        return redirect(url_for("project", pid=pid))
+    auf = request.form.get("aktion") == "auf"
+    try:
+        cloud.Hetzner(db.get_setting("hcloud_token")).firewall_setzen(d["firewall_id"], [] if auf else (d.get("frei_ips") or []))
+    except ApiError as ex:
+        flash(str(ex), "fehler")
+        return redirect(url_for("project", pid=pid))
+    db.update_project_data(pid, offen_bis=time.time() + OFFEN_SEKUNDEN if auf else None)
+    db.add_log(pid, "Firewall: Portainer und Proxy-Manager-Verwaltung für alle offen – für 1 Stunde" if auf
+               else "Firewall: wieder nur für die freigeschalteten Adressen")
+    return redirect(url_for("project", pid=pid))
