@@ -24,7 +24,7 @@ td { padding: 4px 16px 4px 0; vertical-align: top; } .m { color: #555; }
 <ol>
 <li>Anmelden und ein eigenes Kennwort vergeben.</li>
 <li>Verwaltung → Büro: Anschrift, Telefon, Logo und Briefbogen eintragen.</li>
-<li>Verwaltung → Ablage: Freigabe des Dateiservers eintragen{% if d.dateiserver == 'tunnel' %} (erreichbar über den Tunnel zur FRITZ!Box){% endif %}.</li>
+<li>Verwaltung → Ablage: Freigabe des Dateiservers eintragen{% if d.dateiserver == 'tunnel' %} (erreichbar über den VPN-Tunnel){% endif %}.</li>
 <li>Verwaltung → Benutzer: Kolleginnen und Kollegen anlegen.</li>
 {% if d.partner %}<li>Verwaltung → Partnerportal → Verbinden: Adresse <strong>{{ ('https://' ~ d.partner.domain) if d.partner.domain else ('http://' ~ d.partner.host ~ ':' ~ d.partner.host_port) }}</strong> – danach erreichen Firmen und Bauherrschaft dort ihre Freigaben.</li>{% endif %}
 <li>Verwaltung → Datensicherung: prüfen, ob die nächtliche Sicherung läuft.</li>

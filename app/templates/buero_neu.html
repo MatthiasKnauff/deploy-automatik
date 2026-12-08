@@ -67,15 +67,15 @@
   <div class="wahl" style="grid-template-columns:1fr 1fr">
     <label><input type="radio" name="dateiserver" value="netz" {{ 'checked' if f.get('dateiserver','netz') == 'netz' }}><strong>Im selben Netz</strong><br>
       <span class="muted small">Server steht im Büro – Freigabe später im Bauportal unter Verwaltung → Ablage</span></label>
-    <label><input type="radio" name="dateiserver" value="tunnel" {{ 'checked' if f.get('dateiserver') == 'tunnel' }}><strong>Über Tunnel zur FRITZ!Box</strong><br>
+    <label><input type="radio" name="dateiserver" value="tunnel" {{ 'checked' if f.get('dateiserver') == 'tunnel' }}><strong>Über VPN-Tunnel</strong><br>
       <span class="muted small">Server in der Cloud – WireGuard, nur der Dateiserver geht hindurch</span></label>
   </div>
   <div id="tunnelbox" style="display:none">
     <div class="grid2">
-      <div><label for="wg">WireGuard-Datei aus der FRITZ!Box (.conf)</label><input id="wg" type="file" name="wg" accept=".conf,text/plain"></div>
+      <div><label for="wg">WireGuard-Datei des Routers (.conf, z. B. aus der FRITZ!Box)</label><input id="wg" type="file" name="wg" accept=".conf,text/plain"></div>
       <div><label for="dateiserver_ip">IP-Adresse des Dateiservers im Büro</label><input id="dateiserver_ip" name="dateiserver_ip" value="{{ f.get('dateiserver_ip','') }}" placeholder="192.168.178.20"></div>
     </div>
-    <details style="margin-top:10px"><summary>So erzeugst du die Datei in der FRITZ!Box</summary>
+    <details style="margin-top:10px"><summary>So erzeugst du die Datei (Beispiel FRITZ!Box)</summary>
       <ol class="small">
         <li>FRITZ!Box-Oberfläche → Internet → Freigaben → VPN (WireGuard) → „VPN-Verbindung hinzufügen“</li>
         <li>„Einzelnes Gerät verbinden“, Name „Bauportal“ → Einstellungsdatei herunterladen und hier wählen</li>

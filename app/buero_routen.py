@@ -75,7 +75,7 @@ def buero_neu():
             datei = request.files.get("wg")
             text = datei.read().decode("utf-8", "replace") if datei and datei.filename else ""
             if "[Interface]" not in text or "[Peer]" not in text or "Endpoint" not in text:
-                fehler.append("WireGuard-Datei aus der FRITZ!Box fehlt oder ist unvollständig (Einzelnes Gerät verbinden).")
+                fehler.append("WireGuard-Datei des Routers fehlt oder ist unvollständig (bei der FRITZ!Box: „Einzelnes Gerät verbinden“).")
             if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", dsip):
                 fehler.append("IP-Adresse des Dateiservers im Büro angeben.")
             import base64
