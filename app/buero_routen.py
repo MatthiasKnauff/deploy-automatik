@@ -1,4 +1,5 @@
 """Seiten für „Neues Büro“, „Server vorbereiten“, die Kostensperre und die Einstellungen Cloud & DNS."""
+import base64
 import re
 import secrets
 import time
@@ -74,12 +75,8 @@ def buero_neu():
         if tunnel:
             datei = request.files.get("wg")
             text = datei.read().decode("utf-8", "replace") if datei and datei.filename else ""
-            if "[Interface]" not in text or "[Peer]" not in text or "Endpoint" not in text:
-                fehler.append("WireGuard-Datei des Routers fehlt oder ist unvollständig (bei der FRITZ!Box: „Einzelnes Gerät verbinden“).")
-            if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", dsip):
-                fehler.append("IP-Adresse des Dateiservers im Büro angeben.")
-            import base64
-            wg = base64.b64encode(text.encode()).decode()
+            wg, f_wg = _wg_pruefen(text, dsip)
+            fehler += f_wg
         try:
             port = int(f.get("port") or 0) or (_freier_port(srv) if srv else 0)
         except ValueError:
@@ -427,6 +424,66 @@ def offen_auf_zeit(pid):
     db.update_project_data(pid, offen_bis=time.time() + OFFEN_SEKUNDEN if auf else None)
     db.add_log(pid, "Firewall: Portainer und Proxy-Manager-Verwaltung für alle offen – für 1 Stunde" if auf
                else "Firewall: wieder nur für die freigeschalteten Adressen")
+    return redirect(url_for("project", pid=pid))
+
+
+def _wg_pruefen(text, dsip):
+    """WireGuard-Datei des Routers und IP des Dateiservers prüfen – (Datei als base64, Fehler)."""
+    fehler = []
+    if "[Interface]" not in text or "[Peer]" not in text or "Endpoint" not in text:
+        fehler.append("WireGuard-Datei des Routers fehlt oder ist unvollständig (bei der FRITZ!Box: „Einzelnes Gerät verbinden“).")
+    if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", dsip):
+        fehler.append("IP-Adresse des Dateiservers im Büro angeben.")
+    return base64.b64encode(text.encode()).decode(), fehler
+
+
+@bp.post("/projekt/<int:pid>/dateiserver")
+@login_required
+def dateiserver(pid):
+    """VPN-Tunnel eines bestehenden Büros einrichten, tauschen oder entfernen – setzt WG_KONFIG/DATEISERVER_IP und startet die Stacks neu."""
+    p = db.project(pid)
+    if not p or p["data"].get("kind") != "buero":
+        return redirect("/")
+    d, f = p["data"], request.form
+    if runner.is_running(pid):
+        flash("Die Einrichtung läuft gerade – bitte kurz warten.", "fehler")
+        return redirect(url_for("project_edit", pid=pid))
+    tunnel = f.get("dateiserver") == "tunnel"
+    dsip = f.get("dateiserver_ip", "").strip()
+    datei = request.files.get("wg")
+    text = datei.read().decode("utf-8", "replace") if datei and datei.filename else ""
+    wg = None
+    if tunnel:
+        if text or d.get("dateiserver") != "tunnel":
+            wg, fehler = _wg_pruefen(text, dsip)
+        else:   # bisherige Datei behalten, nur die IP prüfen
+            fehler = [] if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", dsip) else ["IP-Adresse des Dateiservers im Büro angeben."]
+        if fehler:
+            for x in fehler:
+                flash(x, "fehler")
+            return redirect(url_for("project_edit", pid=pid))
+    neu, changes = {}, {}
+    for w in ("test", "prod"):
+        if not d.get(w):
+            continue
+        e = dict(d[w])
+        env = dict(e.get("env") or {})
+        if tunnel:
+            env.update(DATEISERVER_IP=dsip, **({"WG_KONFIG": wg} if wg else {}))
+        else:
+            env.pop("WG_KONFIG", None)
+            env.pop("DATEISERVER_IP", None)
+        if env != (e.get("env") or {}):
+            e["env"] = env
+            neu[w] = e
+            changes[w] = {"domain": False, "port": False, "env": True, "poll": False, "user": False}
+    if not changes:
+        flash("Nichts geändert.", "ok")
+        return redirect(url_for("project", pid=pid))
+    db.update_project_data(pid, dateiserver="tunnel" if tunnel else "netz", **neu)
+    db.add_log(pid, f"Dateiserver: {'VPN-Tunnel zu ' + dsip if tunnel else 'im selben Netz (VPN-Tunnel entfernt)'}"
+                    + (" – neue WireGuard-Datei" if wg else ""))
+    runner.apply_settings(pid, changes, False)
     return redirect(url_for("project", pid=pid))
 
 
