@@ -42,6 +42,60 @@
   <div class="hint">Hetzner: die Console zeigt erst die Projekte – darin Server, Firewalls, DNS und unter Sicherheit die API-Tokens.</div>
 </div>
 
+<div class="panel" id="azure">
+  <h2>Microsoft Azure</h2>
+  <table class="zg">
+    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <tr><td><strong>Microsoft Azure</strong><div class="small muted">Server, Firewall</div></td>
+      <td>{% if not az.angemeldet %}<span class="dot grau"></span>nicht angemeldet
+          {% elif az.fehler %}<span class="dot rot"></span>Störung<div class="small muted">{{ az.fehler }}</div>
+          {% elif not az.sub %}<span class="dot grau"></span>angemeldet{% if az.email %} als {{ az.email }}{% endif %} – Abonnement wählen
+          {% else %}{{ stand(az.stand) if az.stand else '<span class="dot gruen"></span>angemeldet' | safe }}
+            <div class="small muted">{{ az.email }} · Abonnement „{{ az.abo }}“</div>{% endif %}</td>
+      <td class="small links"><a href="https://portal.azure.com/#view/HubsExtension/BrowseResourceGroups" target="_blank" rel="noopener">Ressourcengruppen ↗</a>
+        <a href="https://portal.azure.com/#view/Microsoft_Azure_Billing/SubscriptionsBladeV2" target="_blank" rel="noopener">Abonnements ↗</a>
+        <a href="https://portal.azure.com/#view/Microsoft_Azure_CostManagement/Menu/~/costanalysis" target="_blank" rel="noopener">Kosten ↗</a>
+        <a href="https://portal.azure.com/#view/Microsoft_Azure_Capacity/QuotaMenuBlade/~/myQuotas" target="_blank" rel="noopener">Kontingente ↗</a>
+        <a href="https://myapps.microsoft.com" target="_blank" rel="noopener">Konto: Zugriffe ↗</a></td>
+      <td>{% if az.angemeldet and az.sub %}{{ pruefknopf('azure_konto') }}{% endif %}
+        <button type="button" class="klein {{ 'secondary' if az.angemeldet }}" id="azAnmelden">{{ 'Neu anmelden' if az.angemeldet else 'Mit Microsoft anmelden' }}</button>
+        {% if az.angemeldet %}<details class="zg-mehr"><summary class="btn secondary klein rot">Abmelden …</summary>
+          <form method="post" action="/zugaenge/azure/abmelden">
+            <div class="small">Nur hier abgemeldet – laufende Server bei Azure laufen und kosten weiter.</div>
+            <label class="check small"><input type="checkbox" name="trotzdem" value="1"> auch wenn Server den Zugang noch brauchen</label>
+            <button class="danger klein">Abmelden</button></form></details>{% endif %}</td></tr>
+  </table>
+  <div id="azCode" class="info" style="display:none;margin-top:10px"></div>
+  {% if az.angemeldet and not az.sub and az.abos %}
+  <form method="post" action="/zugaenge/azure/abo" style="margin-top:10px">
+    <div class="small"><strong>In welchem Abonnement sollen die Server laufen?</strong></div>
+    <div class="wahl">{% for a in az.abos %}<label><input type="radio" name="sub" value="{{ a.id }}" {{ 'checked' if loop.first }}><strong>{{ a.name }}</strong><br><span class="muted small">{{ a.id }}</span></label>{% endfor %}</div>
+    <button class="klein">Wählen</button></form>
+  {% elif az.angemeldet and not az.sub and not az.fehler %}
+  <div class="warn" style="margin-top:10px">Dieses Konto sieht kein aktives Abonnement. Im <a href="https://portal.azure.com/#view/Microsoft_Azure_Billing/SubscriptionsBladeV2" target="_blank" rel="noopener">Azure-Portal</a> prüfen, dann neu anmelden.</div>
+  {% endif %}
+  <div class="hint">Anmeldung wie beim Azure-Kommandozeilenwerkzeug: Code auf microsoft.com/devicelogin eingeben – die Automatik bekommt die Rechte deines Kontos im gewählten Abonnement (Rolle „Mitwirkender“ reicht).
+    Jeder Server liegt in einer eigenen Ressourcengruppe „da-&lt;name&gt;“; Löschen räumt sie ganz ab. Die Anmeldung bleibt, solange die Automatik sie mindestens alle 90 Tage benutzt (sie prüft stündlich).</div>
+</div>
+<script>
+(() => {
+  const k = document.getElementById('azAnmelden'), box = document.getElementById('azCode');
+  k.addEventListener('click', async () => {
+    const r = await (await fetch('/zugaenge/azure/anmelden', { method: 'POST' })).json();
+    box.style.display = '';
+    if (!r.ok) { box.textContent = r.text; return; }
+    box.innerHTML = `1. Öffne <a href="${r.url}" target="_blank" rel="noopener">${r.url}</a> und gib diesen Code ein: <strong style="font-size:20px;letter-spacing:2px">${r.code}</strong><br>2. Mit deinem Microsoft-Konto anmelden und bestätigen – diese Seite merkt es von selbst.`;
+    const warte = async () => {
+      const w = await (await fetch('/zugaenge/azure/warten', { method: 'POST' })).json();
+      if (!w.ok) { box.textContent = w.text; return; }
+      if (w.stand === 'ok') { location.hash = 'azure'; location.reload(); return; }
+      setTimeout(warte, r.abstand * 1000);
+    };
+    setTimeout(warte, r.abstand * 1000);
+  });
+})();
+</script>
+
 <div class="panel" id="github_token">
   <h2>GitHub</h2>
   <table class="zg">

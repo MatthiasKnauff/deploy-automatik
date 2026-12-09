@@ -1,7 +1,7 @@
 """Oberfläche der Sicherung (GO 08.12.2026): Google Drive unter Zugänge, Seite „Sicherung“ je Server, Pausieren/Fortsetzen."""
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 
-from . import db, gdrive, sicherung
+from . import azure, db, gdrive, sicherung
 from .clients import ApiError
 from .main import login_required
 
@@ -131,3 +131,72 @@ def fortsetzen(pid):
     except ApiError as ex:
         flash(str(ex), "fehler")
     return redirect(url_for("project", pid=pid))
+
+
+@bp.post("/projekt/<int:pid>/anhalten")
+@login_required
+def anhalten(pid):
+    p = db.project(pid)
+    if request.form.get("bestaetigung", "").strip() != p["name"]:
+        flash(f"Zum Anhalten „{p['name']}“ eintippen.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    try:
+        sicherung.anhalten(pid)
+        flash("Bei Azure angehalten – die VM kostet nichts mehr. „Starten“ holt sie mit gleicher IP zurück.", "ok")
+    except ApiError as ex:
+        flash(str(ex), "fehler")
+    return redirect(url_for("project", pid=pid))
+
+
+@bp.post("/projekt/<int:pid>/starten")
+@login_required
+def starten(pid):
+    try:
+        sicherung.starten(pid)
+        flash("Wird gestartet – Portainer und die Container sind in ein, zwei Minuten wieder da.", "ok")
+    except ApiError as ex:
+        flash(str(ex), "fehler")
+    return redirect(url_for("project", pid=pid))
+
+
+# ------------------------------------------------------------------ Microsoft Azure (Zugänge)
+@bp.post("/zugaenge/azure/anmelden")
+@login_required
+def azure_anmelden():
+    try:
+        return jsonify(ok=True, **azure.anmelden_start())
+    except ApiError as ex:
+        return jsonify(ok=False, text=str(ex))
+
+
+@bp.post("/zugaenge/azure/warten")
+@login_required
+def azure_warten():
+    try:
+        return jsonify(ok=True, stand=azure.anmelden_warten())
+    except ApiError as ex:
+        return jsonify(ok=False, text=str(ex))
+
+
+@bp.post("/zugaenge/azure/abo")
+@login_required
+def azure_abo():
+    try:
+        azure.abo_setzen(request.form.get("sub", ""))
+        flash("Abonnement gewählt – Compute und Network sind dafür registriert.", "ok")
+    except ApiError as ex:
+        flash(str(ex), "fehler")
+    return redirect(url_for("zugaenge.zugaenge") + "#azure")
+
+
+@bp.post("/zugaenge/azure/abmelden")
+@login_required
+def azure_abmelden():
+    laufen = [p["name"] for p in db.projects() if p["data"].get("anbieter") == "azure" and p["data"].get("cloud_id")
+              and not p["data"].get("geloescht")]
+    if laufen and request.form.get("trotzdem") != "1":
+        flash("Nicht abgemeldet – die Kostensperre braucht den Zugang für: " + ", ".join(laufen) + ". Zum Abmelden „trotzdem“ anhaken.", "fehler")
+    else:
+        azure.abmelden()
+        flash("Bei Azure abgemeldet. Unter portal.azure.com laufen deine Server weiter, bis du sie dort löschst.", "ok")
+    return redirect(url_for("zugaenge.zugaenge") + "#azure")

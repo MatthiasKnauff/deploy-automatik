@@ -1,5 +1,5 @@
 """Kosten der Cloud-Server (08.12.2026): je Tag und je Monat, wie die Anbieter abrechnen – angefangene Stunden × Stundenpreis,
-je Kalendermonat höchstens der Monatspreis (Hetzner und DigitalOcean deckeln so). Bei Hetzner kommt die öffentliche IPv4 dazu
+je Kalendermonat höchstens der Monatspreis (Hetzner und DigitalOcean deckeln so). Bei Hetzner kommt die öffentliche IPv4 dazu, bei Azure Festplatte und IP
 (eigener Posten, ebenfalls je Monat gedeckelt). Dazu die Vorschau bis zur Kostensperre (Deckel bzw. Löschdatum).
 Alles brutto, gerechnet aus den Preisen beim Anlegen – keine Abrechnung des Anbieters."""
 import calendar
@@ -7,7 +7,9 @@ import datetime as dt
 import math
 import time
 
-IPV4 = {"hetzner": (0.00095, 0.595)}   # Primäre IPv4 bei Hetzner: je Stunde, höchstens je Monat (brutto)
+# Posten neben der VM (brutto, je Stunde, höchstens je Monat): Hetzner die primäre IPv4; Azure Festplatte (Standard SSD E10, 128 GB)
+# und feste IPv4 – ungefähr, Stand 12/2026. Sie laufen auch, während ein Azure-Server angehalten ist (p["halt"]).
+IPV4 = {"hetzner": (0.00095, 0.595), "azure": (0.0211, 15.40)}
 TZ = dt.timezone(dt.timedelta(hours=1))   # Abrechnungstag wie im Büro (MEZ; Sommerzeit verschiebt nur die Tagesgrenze um eine Stunde)
 
 
@@ -38,19 +40,40 @@ def verlauf(p, bis=None):
         return []
     st, mo, ist, imo = _preise(p)
     monat_s, monat_i, summe, out = {}, {}, 0.0, []
-    tage = {}
+    tage, tage_z = {}, {}
     for von, b in zeiten:
         for d, h in _stunden_je_tag(von, b).items():
-            tage[d] = tage.get(d, 0) + h
+            tage_z[d] = tage_z.get(d, 0) + h
+        for v2, b2 in _ohne_halt(von, b, p.get("halt") or []):
+            for d, h in _stunden_je_tag(v2, b2).items():
+                tage[d] = tage.get(d, 0) + h
     heute = dt.datetime.fromtimestamp(jetzt, TZ).date()
-    for d in sorted(tage):
-        h, k = tage[d], (d.year, d.month)
+    for d in sorted(tage_z):
+        h, k = tage.get(d, 0), (d.year, d.month)
         a = min(h * st, max(0.0, mo - monat_s.get(k, 0.0)))
-        b = min(h * ist, max(0.0, imo - monat_i.get(k, 0.0)))
+        b = min(tage_z[d] * ist, max(0.0, imo - monat_i.get(k, 0.0)))
         monat_s[k], monat_i[k] = monat_s.get(k, 0.0) + a, monat_i.get(k, 0.0) + b
         summe += a + b
         out.append({"tag": d, "stunden": h, "betrag": a + b, "summe": summe, "vorschau": d > heute})
     return out
+
+
+def _ohne_halt(von, bis, halt):
+    """Laufzeit [von, bis) ohne die Zeiten, in denen der Server angehalten war ([[von, bis|None], …], None = hält noch)."""
+    teile = [(von, bis)]
+    for hv, hb in halt:
+        hb = hb or math.inf
+        neu = []
+        for a, b in teile:
+            if hb <= a or hv >= b:
+                neu.append((a, b))
+                continue
+            if a < hv:
+                neu.append((a, hv))
+            if hb < b:
+                neu.append((hb, b))
+        teile = neu
+    return teile
 
 
 def bisher(p):

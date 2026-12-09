@@ -265,7 +265,7 @@ def fortsetzen(pid):
         raise ApiError("Keine Sicherung in Google Drive gefunden.")
     api = buero._anbieter(c)
     ips = [x for x in [cloud.eigene_ip()] if x]
-    fw = api.firewall(f"{c.p['slug']}-firewall", ips)
+    fw = api.firewall(f"{c.p['slug']}-firewall", ips, c.p["ort"])
     try:
         s = api.anlegen(c.p["slug"], c.p["typ"], c.p["ort"], cloud.skript(g["portainer_pw"], g["npm_email"], g["npm_pw"]), fw)
     except ApiError:
@@ -294,6 +294,27 @@ def fortsetzen(pid):
     c.save(pausiert=None, ip_vorher=None)
     _nachziehen(sid, alt_ip, ip, c)
     c.log(f"▶ Fortgesetzt auf {ip}")
+
+
+def anhalten(pid):
+    """Azure: die VM anhalten (deallocate) – keine VM-Kosten mehr, Festplatte und feste IP bleiben (und kosten weiter)."""
+    from . import buero
+    c = _ctx(pid)
+    buero._anbieter(c).anhalten(c.p["cloud_id"])
+    c.save(angehalten=time.time(), halt=(c.p.get("halt") or []) + [[time.time(), None]])
+    c.log("⏸ Bei Azure angehalten – die VM kostet nichts mehr, Festplatte und IP laufen weiter (ca. 15 € im Monat)")
+
+
+def starten(pid):
+    """Angehaltene Azure-VM wieder starten – gleiche Platte, gleiche IP; Docker startet die Container von selbst."""
+    from . import buero
+    c = _ctx(pid)
+    buero._anbieter(c).starten(c.p["cloud_id"])
+    halt = c.p.get("halt") or []
+    if halt and not halt[-1][1]:
+        halt[-1][1] = time.time()
+    c.save(angehalten=None, halt=halt)
+    c.log("▶ Bei Azure gestartet – gleiche IP, die Container starten von selbst")
 
 
 def _nachziehen(sid, alt_ip, ip, c):
@@ -334,7 +355,7 @@ def plan(intervall=60):
                 jetzt = dt.datetime.now()
                 if jetzt.hour == 3 and gdrive.angemeldet():
                     heute = jetzt.strftime("%Y-%m-%d")
-                    pausiert = {p["data"].get("server_id") for p in db.projects() if p["data"].get("pausiert")}
+                    pausiert = {p["data"].get("server_id") for p in db.projects() if p["data"].get("pausiert") or p["data"].get("angehalten")}
                     for srv in db.servers():
                         if not nachts_an(srv["id"]) or srv["id"] in pausiert or db.get_setting(f"sicherung_tag_{srv['id']}") == heute:
                             continue

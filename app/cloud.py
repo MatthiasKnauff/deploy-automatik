@@ -1,4 +1,4 @@
-"""Server vorbereiten, Cloud-Anbieter (Hetzner, DigitalOcean) und DNS (Hetzner, Cloudflare).
+"""Server vorbereiten, Cloud-Anbieter (Hetzner, DigitalOcean, Azure in azure.py) und DNS (Hetzner, Cloudflare).
 
 Ein neuer Server bekommt über das Einrichtungsskript Docker (Daten unter /docker), Portainer und den Nginx Proxy Manager –
 per SSH eingefügt oder als cloud-init beim Anbieter. Danach legt die Automatik selbst den API-Schlüssel in Portainer an
@@ -11,6 +11,7 @@ import time
 
 import requests
 
+from .azure import Azure
 from .clients import ApiError, TIMEOUT, _message
 
 PORTAINER_IMAGE = "portainer/portainer-ce:lts"
@@ -148,7 +149,7 @@ class Hetzner(_Api):
         regel = lambda port, quellen: {"direction": "in", "protocol": "tcp", "port": port, "source_ips": quellen}
         return [regel("22", alle), regel("80", alle), regel("443", alle), regel("9443", frei), regel("81", frei)]
 
-    def firewall(self, name, ips):
+    def firewall(self, name, ips, ort=None):
         return self._req("POST", "/firewalls", json={"name": name, "rules": self._regeln(ips)}).json()["firewall"]["id"]
 
     def firewall_setzen(self, firewall_id, ips):
@@ -200,7 +201,7 @@ class DigitalOcean(_Api):
                             "monat": float(t["price_monthly"]), "stunde": float(t["price_hourly"])})
         return sorted(out, key=lambda x: (x["monat"], x["ort"]))
 
-    def firewall(self, name, ips):
+    def firewall(self, name, ips, ort=None):
         return None   # DigitalOcean: Cloud-Firewall von Hand (Ports 22, 80, 443 offen; 9443 und 81 nur für die Automatik)
 
     def anlegen(self, name, typ, ort, user_data, firewall_id=None):
@@ -220,7 +221,8 @@ class DigitalOcean(_Api):
         self._req("DELETE", f"/droplets/{sid}", ok=(200, 204, 404))
 
 
-ANBIETER = {"hetzner": (Hetzner, "Hetzner Cloud", "hcloud_token"), "do": (DigitalOcean, "DigitalOcean", "do_token")}
+ANBIETER = {"hetzner": (Hetzner, "Hetzner Cloud", "hcloud_token"), "do": (DigitalOcean, "DigitalOcean", "do_token"),
+            "azure": (Azure, "Microsoft Azure", "azure_konto")}
 
 
 class Cloudflare(_Api):

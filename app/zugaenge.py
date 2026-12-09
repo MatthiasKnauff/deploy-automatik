@@ -7,7 +7,7 @@ import time
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from . import cloud, db, gdrive, melden
+from . import azure, cloud, db, gdrive, melden
 from .clients import ApiError, GitHub, Portainer, ProxyManager
 from .main import login_required
 
@@ -35,6 +35,8 @@ def server_links(d):
     if d.get("anbieter") == "do" and d.get("cloud_id"):
         return [("Beim Anbieter öffnen", f"https://cloud.digitalocean.com/droplets/{d['cloud_id']}"),
                 ("Firewalls", "https://cloud.digitalocean.com/networking/firewalls")]
+    if d.get("anbieter") == "azure" and d.get("cloud_id") and azure.angemeldet():
+        return [("Im Azure-Portal öffnen", azure.Azure(azure.konto()).portal(d["cloud_id"]))]
     if d.get("anbieter") == "hetzner" and d.get("cloud_id"):
         return [("Hetzner Console (Projekt → Server)", "https://console.hetzner.com/projects")]
     return []
@@ -96,6 +98,13 @@ def _pruefen(k):
         except Exception as ex:  # noqa: BLE001
             _merken(k, False, str(ex))
         return
+    if k == "azure_konto":
+        if azure.angemeldet():
+            try:
+                _merken(k, True, azure.Azure(azure.konto()).pruefen())
+            except ApiError as ex:
+                _merken(k, False, str(ex))
+        return
     token = db.get_setting(k)
     if not token:
         return
@@ -137,17 +146,25 @@ def zugaenge():
             google["anzahl"] = len(gdrive.dateien(gdrive.ordner_wurzel()))
         except ApiError as ex:
             google["fehler"] = str(ex)
+    k = azure.konto()
+    az = {"angemeldet": azure.angemeldet(), "email": k.get("email", ""), "sub": k.get("sub", ""), "abo": k.get("abo_name", ""),
+          "stand": st.get("azure_konto"), "abos": [], "fehler": ""}
+    if az["angemeldet"] and not az["sub"]:
+        try:
+            az["abos"] = azure.Azure(k).abos()
+        except ApiError as ex:
+            az["fehler"] = str(ex)
     mail = {k: db.get_setting(k) for k in melden.FELDER}
     mail.update(kennwort=bool(db.get_setting("smtp_kennwort")), stand=st.get("smtp"), prozent=melden.schwelle(),
                 anlaesse=[(a, t.format(p=melden.schwelle()), melden.an(a)) for a, t in melden.ANLAESSE])
-    return render_template("zugaenge.html", cloud_z=cloud_z, gh=gh, servers=servers, proxies=proxies, pxs=pxs, jetzt=time.time(), mail=mail, google=google)
+    return render_template("zugaenge.html", cloud_z=cloud_z, gh=gh, servers=servers, proxies=proxies, pxs=pxs, jetzt=time.time(), mail=mail, google=google, az=az)
 
 
 @bp.post("/zugaenge/pruefen")
 @login_required
 def pruefen():
     k = request.form.get("k", "")
-    keys = [k] if k else [x for x, _, _ in CLOUD] + ["github_token"] + [f"server:{s['id']}" for s in db.servers()] + [f"proxy:{x['id']}" for x in db.proxies()]
+    keys = [k] if k else [x for x, _, _ in CLOUD] + ["azure_konto", "github_token"] + [f"server:{s['id']}" for s in db.servers()] + [f"proxy:{x['id']}" for x in db.proxies()]
     for x in keys:
         _pruefen(x)
     st = _stand()

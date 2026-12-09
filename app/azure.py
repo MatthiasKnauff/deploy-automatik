@@ -1,0 +1,312 @@
+"""Microsoft Azure als Cloud-Anbieter (09.12.2026): Anmeldung mit dem Microsoft-Konto über den Geräte-Code
+(microsoft.com/devicelogin) – kein Schlüssel zum Abschreiben. Benutzt wird der öffentliche Client der Azure CLI; die Automatik
+bekommt damit genau die Rechte der angemeldeten Person im gewählten Abonnement. Das Refresh-Token liegt verschlüsselt in der
+Datenbank (db.SECRET_SETTINGS „azure_konto“) und verlängert sich bei jeder Nutzung (die stündliche Prüfung hält es frisch).
+
+Jeder Server bekommt eine eigene Ressourcengruppe „da-<name>“ mit Netzwerk-Sicherheitsgruppe (Firewall), Netz, fester
+öffentlicher IPv4, Netzwerkkarte, Festplatte und VM (Debian 12). Löschen = Ressourcengruppe löschen – nichts bleibt liegen.
+Anhalten (deallocate) stoppt die Kosten der VM; Festplatte und feste IP kosten weiter (kosten.ZUSATZ), die IP bleibt gleich."""
+import base64
+import json
+import re
+import time
+
+import requests
+
+from . import db
+from .clients import ApiError, TIMEOUT, _message
+
+CLIENT = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"   # öffentlicher Client der Azure CLI (Geräte-Code, kein Geheimnis)
+SCOPE = "https://management.azure.com/.default offline_access openid profile"
+LOGIN = "https://login.microsoftonline.com"
+MGMT = "https://management.azure.com"
+PREISE = "https://prices.azure.com/api/retail/prices"
+KEY = "azure_konto"
+ORTE = {"germanywestcentral": "Frankfurt", "westeurope": "Amsterdam", "northeurope": "Dublin"}   # Frankfurt zuerst (Vorgabe)
+GROESSEN = re.compile(r"^Standard_(B\d+(a|l)?s_v2|D\d+(a)?s_v5|E\d+(a)?s_v5)$")   # Bs v2, Dsv5/Dasv5, Esv5/Easv5
+MWST = 1.19            # Azure nennt netto – die Automatik rechnet überall brutto
+DISK_GB = 128          # Standard SSD (E10) für System und /docker
+V = {"res": "2021-04-01", "net": "2023-09-01", "vm": "2023-09-01", "sub": "2022-12-01"}
+_preis_cache = {}
+
+
+# ------------------------------------------------------------------ Anmeldung
+def konto():
+    try:
+        return json.loads(db.get_setting(KEY) or "{}")
+    except ValueError:
+        return {}
+
+
+def angemeldet():
+    return bool(konto().get("refresh_token"))
+
+
+def _post(url, data):
+    try:
+        return requests.post(url, data=data, timeout=30)
+    except requests.RequestException as e:
+        raise ApiError(f"Microsoft nicht erreichbar: {e}")
+
+
+def anmelden_start():
+    r = _post(f"{LOGIN}/organizations/oauth2/v2.0/devicecode", {"client_id": CLIENT, "scope": SCOPE})
+    if r.status_code != 200:
+        raise ApiError(f"Microsoft: {r.status_code} {_message(r)}")
+    j = r.json()
+    db.set_setting("azure_geraet", json.dumps({"code": j["device_code"], "bis": time.time() + int(j.get("expires_in", 900))}))
+    return {"code": j["user_code"], "url": j.get("verification_uri") or "https://microsoft.com/devicelogin", "abstand": int(j.get("interval", 5))}
+
+
+def anmelden_warten():
+    """Einmal nachfragen: 'ok' (angemeldet), 'warten', oder ApiError (abgelehnt/abgelaufen)."""
+    try:
+        g = json.loads(db.get_setting("azure_geraet") or "{}")
+    except ValueError:
+        g = {}
+    if not g or time.time() > g.get("bis", 0):
+        raise ApiError("Der Code ist abgelaufen – bitte neu anmelden.")
+    r = _post(f"{LOGIN}/organizations/oauth2/v2.0/token", {"client_id": CLIENT, "device_code": g["code"],
+                                                            "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
+    j = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    if r.status_code == 200:
+        db.set_setting("azure_geraet", "")
+        k = _speichern(j, {})
+        abos = Azure(k).abos()
+        if len(abos) == 1:
+            abo_setzen(abos[0]["id"])
+        return "ok"
+    if j.get("error") in ("authorization_pending", "slow_down"):
+        return "warten"
+    db.set_setting("azure_geraet", "")
+    raise ApiError({"authorization_declined": "Bei Microsoft abgelehnt.", "expired_token": "Der Code ist abgelaufen – bitte neu anmelden."}
+                   .get(j.get("error"), f"Microsoft: {j.get('error_description') or j.get('error') or r.status_code}"))
+
+
+def _speichern(j, alt):
+    k = dict(alt)
+    k.update(access_token=j["access_token"], ablauf=time.time() + int(j.get("expires_in", 3600)) - 120)
+    if j.get("refresh_token"):
+        k["refresh_token"] = j["refresh_token"]
+    if j.get("id_token"):
+        try:
+            teil = j["id_token"].split(".")[1]
+            c = json.loads(base64.urlsafe_b64decode(teil + "=" * (-len(teil) % 4)))
+            k.update(tenant=c.get("tid", k.get("tenant", "")), email=c.get("preferred_username") or c.get("email") or k.get("email", ""))
+        except (ValueError, IndexError):
+            pass
+    db.set_setting(KEY, json.dumps(k))
+    return k
+
+
+def abo_setzen(sub):
+    """Abonnement wählen und die nötigen Ressourcenanbieter registrieren (neue Abonnements kennen Compute/Network noch nicht)."""
+    k = konto()
+    api = Azure(k)
+    abo = next((a for a in api.abos() if a["id"] == sub), None)
+    if not abo:
+        raise ApiError("Dieses Abonnement sieht das angemeldete Konto nicht.")
+    k.update(sub=sub, abo_name=abo["name"])
+    db.set_setting(KEY, json.dumps(k))
+    for ns in ("Microsoft.Compute", "Microsoft.Network"):
+        api._req("POST", f"/subscriptions/{sub}/providers/{ns}/register?api-version={V['res']}", ok=(200, 202))
+
+
+def abmelden():
+    db.set_setting(KEY, "")
+
+
+# ------------------------------------------------------------------ API
+class Azure:
+    NAME = "Azure"
+
+    def __init__(self, k):
+        self.k = json.loads(k) if isinstance(k, str) else dict(k)
+
+    def _token(self):
+        if self.k.get("access_token") and time.time() < self.k.get("ablauf", 0):
+            return self.k["access_token"]
+        if not self.k.get("refresh_token"):
+            raise ApiError("Azure: nicht angemeldet (Zugänge → Mit Microsoft anmelden).")
+        r = _post(f"{LOGIN}/{self.k.get('tenant') or 'organizations'}/oauth2/v2.0/token",
+                  {"client_id": CLIENT, "grant_type": "refresh_token", "refresh_token": self.k["refresh_token"], "scope": SCOPE})
+        if r.status_code != 200:
+            raise ApiError(f"Azure-Anmeldung abgelaufen – unter Zugänge neu anmelden ({_message(r)})")
+        alt = konto()
+        self.k = _speichern(r.json(), {**self.k, **{x: alt[x] for x in ("sub", "abo_name") if x in alt}})
+        return self.k["access_token"]
+
+    def _req(self, method, path, ok=(200, 201, 202, 204), **kw):
+        try:
+            r = requests.request(method, MGMT + path, headers={"Authorization": "Bearer " + self._token()}, timeout=TIMEOUT, **kw)
+        except requests.RequestException as e:
+            raise ApiError(f"Azure nicht erreichbar: {e}")
+        if r.status_code not in ok:
+            raise ApiError(f"Azure {method} {path.split('?')[0].split('/providers/')[-1]}: {r.status_code} {_message(r)}")
+        return r
+
+    @property
+    def sub(self):
+        if not self.k.get("sub"):
+            raise ApiError("Azure: unter Zugänge erst ein Abonnement wählen.")
+        return self.k["sub"]
+
+    def abos(self):
+        j = self._req("GET", f"/subscriptions?api-version={V['sub']}").json()
+        return [{"id": a["subscriptionId"], "name": a["displayName"]} for a in j.get("value", []) if a.get("state") == "Enabled"]
+
+    def pruefen(self):
+        """Stündliche Prüfung: Anmeldung und Abonnement gehen (billig – ohne Preisliste)."""
+        a = self._req("GET", f"/subscriptions/{self.sub}?api-version={V['sub']}").json()
+        return f"{self.k.get('email', '')} · Abonnement „{a.get('displayName', '')}“"
+
+    # Größen und Preise
+    def typen(self):
+        out = []
+        for ort in ORTE:
+            preise = _preise(ort)
+            groessen = self._req("GET", f"/subscriptions/{self.sub}/providers/Microsoft.Compute/locations/{ort}/vmSizes"
+                                        f"?api-version={V['vm']}").json().get("value", [])
+            for g in groessen:
+                ram = g.get("memoryInMB", 0) // 1024
+                if not GROESSEN.match(g["name"]) or not 8 <= ram <= 64 or g["name"] not in preise:
+                    continue
+                st = preise[g["name"]] * MWST
+                out.append({"name": g["name"], "cpu": g["numberOfCores"], "ram": ram, "disk": DISK_GB, "ort": ort,
+                            "ort_name": ORTE[ort], "stunde": round(st, 5), "monat": round(st * 730, 2)})
+        reihe = list(ORTE)
+        return sorted(out, key=lambda x: (reihe.index(x["ort"]), x["monat"]))
+
+    # Firewall (Netzwerk-Sicherheitsgruppe) – liegt in der Ressourcengruppe des Servers
+    @staticmethod
+    def _gruppe(name):
+        return "da-" + re.sub(r"-firewall$", "", name)
+
+    def _rg(self, rg):
+        return f"/subscriptions/{self.sub}/resourceGroups/{rg}"
+
+    @staticmethod
+    def _regeln(ips):
+        frei = [ip for ip in ips if ip] or ["*"]
+        def regel(n, prio, port, quellen):
+            p = {"protocol": "Tcp", "access": "Allow", "direction": "Inbound", "priority": prio, "sourcePortRange": "*",
+                 "destinationAddressPrefix": "*", "destinationPortRange": port}
+            p.update({"sourceAddressPrefix": quellen[0]} if len(quellen) == 1 else {"sourceAddressPrefixes": quellen})
+            return {"name": n, "properties": p}
+        return [regel("ssh", 100, "22", ["*"]), regel("http", 110, "80", ["*"]), regel("https", 120, "443", ["*"]),
+                regel("portainer", 130, "9443", frei), regel("proxy-verwaltung", 140, "81", frei)]
+
+    def _warten(self, pfad, sekunden=300):
+        ende = time.time() + sekunden
+        while time.time() < ende:
+            j = self._req("GET", pfad).json()
+            st = (j.get("properties") or {}).get("provisioningState")
+            if st == "Succeeded":
+                return j
+            if st in ("Failed", "Canceled"):
+                raise ApiError(f"Azure: {pfad.split('/providers/')[-1].split('?')[0]} – {st}")
+            time.sleep(4)
+        raise ApiError("Azure antwortet nicht rechtzeitig")
+
+    def _put(self, pfad, body, warten=True):
+        self._req("PUT", pfad, json=body)
+        return self._warten(pfad) if warten else None
+
+    def firewall(self, name, ips, ort=None):
+        rg, ort = self._gruppe(name), ort or next(iter(ORTE))
+        self._put(f"{self._rg(rg)}?api-version={V['res']}", {"location": ort, "tags": {"deploy-automatik": "1"}})
+        pfad = f"{self._rg(rg)}/providers/Microsoft.Network/networkSecurityGroups/{name}?api-version={V['net']}"
+        return self._put(pfad, {"location": ort, "properties": {"securityRules": self._regeln(ips)}})["id"]
+
+    def firewall_setzen(self, fw, ips):
+        """ips leer = 9443 und 81 für alle offen (nur „auf Zeit öffnen“ ruft das so)."""
+        ort = self._req("GET", f"{fw}?api-version={V['net']}").json()["location"]
+        self._put(f"{fw}?api-version={V['net']}", {"location": ort, "properties": {"securityRules": self._regeln(ips)}})
+
+    def anlegen(self, name, typ, ort, user_data, firewall_id=None):
+        """Netz, feste IPv4, Netzwerkkarte und VM in der Gruppe „da-<name>“ (Firewall legt die Gruppe an; ohne Firewall hier)."""
+        rg = "da-" + name
+        if not firewall_id:
+            self._put(f"{self._rg(rg)}?api-version={V['res']}", {"location": ort, "tags": {"deploy-automatik": "1"}})
+        net = f"{self._rg(rg)}/providers/Microsoft.Network"
+        ip = self._put(f"{net}/publicIPAddresses/{name}-ip?api-version={V['net']}",
+                       {"location": ort, "sku": {"name": "Standard"}, "properties": {"publicIPAllocationMethod": "Static"}})
+        subnet = {"name": "standard", "properties": {"addressPrefix": "10.80.0.0/24"}}
+        if firewall_id:
+            subnet["properties"]["networkSecurityGroup"] = {"id": firewall_id}
+        vnet = self._put(f"{net}/virtualNetworks/{name}-netz?api-version={V['net']}",
+                         {"location": ort, "properties": {"addressSpace": {"addressPrefixes": ["10.80.0.0/16"]}, "subnets": [subnet]}})
+        nic = self._put(f"{net}/networkInterfaces/{name}-nic?api-version={V['net']}", {"location": ort, "properties": {"ipConfigurations": [
+            {"name": "ip", "properties": {"subnet": {"id": vnet["properties"]["subnets"][0]["id"]}, "publicIPAddress": {"id": ip["id"]}}}]}})
+        self._put(f"{self._rg(rg)}/providers/Microsoft.Compute/virtualMachines/{name}?api-version={V['vm']}", {
+            "location": ort, "properties": {
+                "hardwareProfile": {"vmSize": typ},
+                "storageProfile": {"imageReference": {"publisher": "Debian", "offer": "debian-12", "sku": "12-gen2", "version": "latest"},
+                                   "osDisk": {"createOption": "FromImage", "diskSizeGB": DISK_GB, "deleteOption": "Delete",
+                                              "managedDisk": {"storageAccountType": "StandardSSD_LRS"}}},
+                "osProfile": {"computerName": name[:60], "adminUsername": "deploy", "customData": base64.b64encode(user_data.encode()).decode(),
+                              "linuxConfiguration": {"disablePasswordAuthentication": True,
+                                                     "ssh": {"publicKeys": [{"path": "/home/deploy/.ssh/authorized_keys", "keyData": _ssh_schluessel()}]}}},
+                "networkProfile": {"networkInterfaces": [{"id": nic["id"]}]}}}, warten=False)
+        return {"id": rg, "ip": ip["properties"].get("ipAddress", "")}
+
+    def server(self, rg):
+        r = self._req("GET", f"{self._rg(rg)}/providers/Microsoft.Network/publicIPAddresses/{rg[3:]}-ip?api-version={V['net']}", ok=(200, 404))
+        if r.status_code != 200:
+            return None
+        return {"status": "", "public_net": {"ipv4": {"ip": r.json()["properties"].get("ipAddress", "")}}}
+
+    def loeschen(self, rg, firewall_id=None):
+        """Die ganze Ressourcengruppe – VM, Platte, IP, Netz und Firewall gehen zusammen."""
+        rg = rg or (firewall_id.split("/resourceGroups/")[1].split("/")[0] if firewall_id else None)
+        if rg:
+            self._req("DELETE", f"{self._rg(rg)}?api-version={V['res']}", ok=(200, 202, 204, 404))
+
+    # Anhalten / Starten (Pausieren „bei Azure“)
+    def _vm(self, rg):
+        return f"{self._rg(rg)}/providers/Microsoft.Compute/virtualMachines/{rg[3:]}"
+
+    def anhalten(self, rg):
+        self._req("POST", f"{self._vm(rg)}/deallocate?api-version={V['vm']}", ok=(200, 202))
+
+    def starten(self, rg):
+        self._req("POST", f"{self._vm(rg)}/start?api-version={V['vm']}", ok=(200, 202))
+
+    def portal(self, rg):
+        return f"https://portal.azure.com/#@{self.k.get('tenant', '')}/resource{self._rg(rg)}/overview"
+
+
+def _preise(ort):
+    """{Größe: €/Stunde netto} für Linux-VMs (ohne Spot/Low Priority) – 6 Stunden gemerkt, die Preisliste ist groß."""
+    c = _preis_cache.get(ort)
+    if c and time.time() - c[0] < 6 * 3600:
+        return c[1]
+    out, url = {}, PREISE
+    params = {"currencyCode": "'EUR'", "meterRegion": "'primary'",
+              "$filter": f"serviceName eq 'Virtual Machines' and armRegionName eq '{ort}' and priceType eq 'Consumption' "
+                         "and contains(armSkuName, 's_v')"}
+    while url:
+        try:
+            r = requests.get(url, params=params, timeout=60)
+        except requests.RequestException as e:
+            raise ApiError(f"Azure-Preisliste nicht erreichbar: {e}")
+        if r.status_code != 200:
+            raise ApiError(f"Azure-Preisliste: {r.status_code} {_message(r)}")
+        j = r.json()
+        for x in j.get("Items", []):
+            if x.get("productName", "").endswith("Windows") or any(w in x.get("skuName", "") for w in ("Spot", "Low Priority")):
+                continue
+            if x.get("unitOfMeasure") == "1 Hour":
+                out[x["armSkuName"]] = x["retailPrice"]
+        url, params = j.get("NextPageLink"), None
+    _preis_cache[ort] = (time.time(), out)
+    return out
+
+
+def _ssh_schluessel():
+    """Azure verlangt für Linux einen SSH-Schlüssel. Die Automatik braucht SSH nicht – der private Teil wird nicht aufbewahrt;
+    zum Hineinschauen im Azure-Portal „Kennwort zurücksetzen“ bzw. „SSH-Schlüssel zurücksetzen“."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    k = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    return k.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode() + " deploy-automatik"

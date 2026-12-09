@@ -255,12 +255,17 @@ SERVER_SCHRITTE = [
 ]
 
 
-def _anbieter(c):
-    cls, _, key = cloud.ANBIETER[c.p["anbieter"]]
+def api_fuer(d):
+    """API des Anbieters eines Server-Projekts (Daten d) mit dem Zugang unter Zugänge."""
+    cls, name, key = cloud.ANBIETER[d["anbieter"]]
     token = db.get_setting(key)
     if not token:
-        raise ApiError(f"Kein Zugangstoken für {cloud.ANBIETER[c.p['anbieter']][1]} unter Zugänge.")
+        raise ApiError(f"Kein Zugang für {name} unter Zugänge.")
     return cls(token)
+
+
+def _anbieter(c):
+    return api_fuer(c.p)
 
 
 def step_sv_anlegen(c):
@@ -271,7 +276,7 @@ def step_sv_anlegen(c):
         raise Skip("schon angelegt")
     api = _anbieter(c)
     ips = [x for x in [cloud.eigene_ip()] if x]
-    fw = api.firewall(f"{c.p['slug']}-firewall", ips)
+    fw = api.firewall(f"{c.p['slug']}-firewall", ips, c.p["ort"])
     c.save(frei_ips=ips)
     try:
         s = api.anlegen(c.p["slug"], c.p["typ"], c.p["ort"], cloud.skript(g["portainer_pw"], g["npm_email"], g["npm_pw"]), fw)
@@ -331,6 +336,11 @@ def server_loeschen(pid, grund):
         if time.time() - (c.p.get("sicherung_fehler") or 0) < 3600:
             return   # nach einer gescheiterten Sicherung erst in einer Stunde wieder versuchen (jeder Versuch hält die Container an)
         try:
+            if c.p.get("angehalten"):   # angehaltene Azure-VM: erst starten, sonst ist nichts zu sichern
+                sicherung.starten(pid)
+                c = runner.Ctx(pid)
+                srv = db.server(c.p["server_id"])
+                cloud.warten_bis(lambda: Portainer(srv["url"], srv["api_key"], srv["verify_tls"]).version(), 900)
             sicherung._belegen(c.p["server_id"], "sichern")
             try:
                 g = sicherung.sichern(c.p["server_id"], "vor-dem-loeschen")
@@ -396,7 +406,8 @@ def _zugaenge_pruefen():
     for art in arten & set(cloud.ANBIETER):
         cls, name, key = cloud.ANBIETER[art]
         try:
-            cls(db.get_setting(key)).typen()
+            api = cls(db.get_setting(key))
+            getattr(api, "pruefen", api.typen)()
             fehler = ""
         except ApiError as ex:
             fehler = str(ex)
@@ -421,7 +432,7 @@ def waechter(intervall=60):
                     if d.get("kind") != "server" or not d.get("cloud_id") or d.get("geloescht"):
                         continue
                     if d.get("offen_bis") and time.time() > d["offen_bis"]:   # „für alle öffnen“ ist abgelaufen
-                        cloud.Hetzner(db.get_setting("hcloud_token")).firewall_setzen(d["firewall_id"], d.get("frei_ips") or [])
+                        api_fuer(d).firewall_setzen(d["firewall_id"], d.get("frei_ips") or [])
                         db.update_project_data(p["id"], offen_bis=None)
                         db.add_log(p["id"], "Firewall: Stunde abgelaufen – wieder nur für die freigeschalteten Adressen")
                     k, deckel = kostenrechnung.bisher(d), float(d.get("deckel") or 0)

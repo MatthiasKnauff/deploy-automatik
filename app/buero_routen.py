@@ -6,7 +6,7 @@ import time
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for
 
-from . import buero, cloud, db, runner
+from . import azure, buero, cloud, db, runner
 from .clients import ApiError, Portainer
 from .main import _alle_ordner, _slugify, login_required
 
@@ -159,6 +159,7 @@ def uebergabe(pid):
 def server_neu():
     f = request.form
     tokens = {k: bool(db.get_setting(v[2])) for k, v in cloud.ANBIETER.items()}
+    tokens["azure"] = bool(azure.konto().get("sub"))
     if request.method == "POST":
         art = f.get("anbieter", "eigen")
         name = _slugify(f.get("name", ""))[:40]
@@ -209,7 +210,7 @@ def server_neu():
 def cloud_typen():
     art = request.args.get("anbieter", "")
     if art not in cloud.ANBIETER or not db.get_setting(cloud.ANBIETER[art][2]):
-        return jsonify(ok=False, error="Kein Token für diesen Anbieter")
+        return jsonify(ok=False, error="Kein Zugang für diesen Anbieter (Zugänge)")
     try:
         return jsonify(ok=True, typen=cloud.ANBIETER[art][0](db.get_setting(cloud.ANBIETER[art][2])).typen())
     except ApiError as ex:
@@ -357,7 +358,7 @@ def freischalten(pid):
     import ipaddress
     p = db.project(pid)
     d = p["data"] if p else {}
-    if not d.get("firewall_id") or d.get("anbieter") != "hetzner":
+    if not d.get("firewall_id") or d.get("anbieter") not in ("hetzner", "azure"):
         flash("Für diesen Server gibt es keine Firewall der Automatik.", "fehler")
         return redirect(url_for("project", pid=pid))
     ips = list(dict.fromkeys(d.get("frei_ips") or []))
@@ -377,7 +378,7 @@ def freischalten(pid):
     if weg and weg != eigene:
         ips = [x for x in ips if x != weg]
     try:
-        cloud.Hetzner(db.get_setting("hcloud_token")).firewall_setzen(d["firewall_id"], ips)
+        buero.api_fuer(d).firewall_setzen(d["firewall_id"], ips)
     except ApiError as ex:
         flash(str(ex), "fehler")
         return redirect(url_for("project", pid=pid))
@@ -400,7 +401,7 @@ def offen_auf_zeit(pid):
         return redirect(url_for("project", pid=pid))
     auf = request.form.get("aktion") == "auf"
     try:
-        cloud.Hetzner(db.get_setting("hcloud_token")).firewall_setzen(d["firewall_id"], [] if auf else (d.get("frei_ips") or []))
+        buero.api_fuer(d).firewall_setzen(d["firewall_id"], [] if auf else (d.get("frei_ips") or []))
     except ApiError as ex:
         flash(str(ex), "fehler")
         return redirect(url_for("project", pid=pid))
@@ -502,9 +503,9 @@ def server_entfernen(pid):
         flash("Der Cloud-Server läuft noch – erst „Server jetzt löschen“.", "fehler")
         return redirect(url_for("project", pid=pid))
     c = runner.Ctx(pid)
-    if d.get("firewall_id") and not d.get("cloud_id") and d.get("anbieter") == "hetzner":
+    if d.get("firewall_id") and not d.get("cloud_id") and d.get("anbieter") in ("hetzner", "azure"):
         try:
-            cloud.Hetzner(db.get_setting("hcloud_token")).loeschen(None, d["firewall_id"])
+            buero.api_fuer(d).loeschen(None, d["firewall_id"])
         except ApiError as ex:
             flash(f"Firewall beim Anbieter nicht gelöscht: {ex}", "fehler")
             return redirect(url_for("project", pid=pid))

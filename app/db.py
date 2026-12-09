@@ -123,7 +123,7 @@ def decrypt(value):
 
 
 # ------------------------------------------------------------ Einstellungen
-SECRET_SETTINGS = {"github_token", "npm_password", "std_user_password", "hcloud_token", "do_token", "cloudflare_token", "smtp_kennwort", "gdrive_client_secret", "gdrive_token", "sicherung_schluessel"}
+SECRET_SETTINGS = {"github_token", "npm_password", "std_user_password", "hcloud_token", "do_token", "cloudflare_token", "smtp_kennwort", "gdrive_client_secret", "gdrive_token", "sicherung_schluessel", "azure_konto"}
 
 
 def _geheim(key):

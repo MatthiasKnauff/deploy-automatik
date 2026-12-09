@@ -10,6 +10,8 @@
       <span class="muted small">{{ 'Token hinterlegt' if tokens.hetzner else 'erst einrichten:' }}{% if not tokens.hetzner %} <a href="/assistent/cloud">Assistent</a>{% endif %} · Rechenzentren in Deutschland</span></label>
     <label><input type="radio" name="anbieter" value="do" {{ 'checked' if f.get('anbieter') == 'do' }} {{ '' if tokens.do else 'disabled' }}><strong>DigitalOcean</strong><br>
       <span class="muted small">{{ 'Token hinterlegt' if tokens.do else 'erst einrichten:' }}{% if not tokens.do %} <a href="/assistent/cloud">Assistent</a>{% endif %} · US-Anbieter (Frankfurt möglich)</span></label>
+    <label><input type="radio" name="anbieter" value="azure" {{ 'checked' if f.get('anbieter') == 'azure' }} {{ '' if tokens.azure else 'disabled' }}><strong>Microsoft Azure</strong><br>
+      <span class="muted small">{{ 'angemeldet' if tokens.azure else 'erst einrichten:' }}{% if not tokens.azure %} <a href="/zugaenge#azure">Zugänge</a>{% endif %} · Frankfurt vorgewählt · anhalten möglich</span></label>
   </div>
   <div class="grid3">
     <div><label for="name">Name des Servers</label><input id="name" name="name" value="{{ f.get('name','') }}" required placeholder="bp-beispiel-1"></div>
@@ -30,6 +32,7 @@
 <div class="panel" id="box-cloud" style="display:none">
   <h2>Größe und Standort</h2>
   <p class="small muted" style="margin-top:0">Ab 8 GB Arbeitsspeicher – Office, Datenbank und Druckdienst brauchen das. Preise brutto, live vom Anbieter.</p>
+  <div id="az-hinweis" class="hint" style="display:none;margin-bottom:6px">Azure: dazu Festplatte 128 GB (Standard SSD) und feste IPv4, zusammen ca. 15,40 € im Monat – auch während der Server angehalten ist. Neue Abonnements haben oft ein kleines vCPU-Kontingent; reicht es nicht, meldet Azure das beim Anlegen (Kontingent im Portal erhöhen).</div>
   <div id="typen" class="small muted">wird geladen …</div>
   <h2 style="margin-top:18px">Kostensperre</h2>
   <div class="grid3">
@@ -40,7 +43,7 @@
     nur das stoppt die Kosten (ein ausgeschalteter Server kostet weiter). Leer bzw. 0 = keine Sperre.</div>
   <h2 style="margin-top:18px">Schutz</h2>
   <ul class="small" style="margin:0">
-    <li>Hetzner-Firewall: nur 22, 80 und 443 offen; Portainer (9443) und Proxy-Manager-Verwaltung (81) nur von der Adresse der Automatik</li>
+    <li>Firewall (Hetzner, Azure): nur 22, 80 und 443 offen; Portainer (9443) und Proxy-Manager-Verwaltung (81) nur von der Adresse der Automatik</li>
     <li>Kennwörter für Portainer und Proxy Manager erzeugt die Automatik und speichert sie verschlüsselt</li>
   </ul>
 </div>
@@ -56,6 +59,7 @@ async function typen() {
   if (a === 'eigen') return;
   if (!geladen[a]) { box.textContent = 'wird geladen …'; geladen[a] = await (await fetch('/api/cloud/typen?anbieter=' + a)).json(); }
   const j = geladen[a];
+  document.getElementById('az-hinweis').style.display = a === 'azure' ? '' : 'none';
   if (!j.ok) { box.textContent = j.error; return; }
   const gew = {{ (f.get('typ') or '') | tojson }};
   box.innerHTML = '<table><tr><th></th><th>Typ</th><th>Standort</th><th>vCPU</th><th>RAM</th><th>SSD</th><th>Monat</th><th>Stunde</th></tr>' +
