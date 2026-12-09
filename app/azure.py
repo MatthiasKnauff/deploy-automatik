@@ -79,7 +79,7 @@ def anmelden_warten():
     if j.get("error") in ("authorization_pending", "slow_down"):
         return "warten"
     db.set_setting("azure_geraet", "")
-    raise ApiError({"authorization_declined": "Bei Microsoft abgelehnt.", "expired_token": "Der Code ist abgelaufen – bitte neu anmelden."}
+    raise ApiError({"authorization_declined": "Bei Microsoft abgebrochen – bei „Microsoft Azure CLI“ mit „Weiter“ bestätigen und neu anmelden.", "expired_token": "Der Code ist abgelaufen – bitte neu anmelden."}
                    .get(j.get("error"), f"Microsoft: {j.get('error_description') or j.get('error') or r.status_code}"))
 
 

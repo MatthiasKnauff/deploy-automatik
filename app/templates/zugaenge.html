@@ -99,7 +99,7 @@
     const r = await (await fetch('/zugaenge/azure/anmelden', { method: 'POST' })).json();
     box.style.display = '';
     if (!r.ok) { box.textContent = r.text; return; }
-    box.innerHTML = `1. Öffne <a href="${r.url}" target="_blank" rel="noopener">${r.url}</a> und gib diesen Code ein: <strong style="font-size:20px;letter-spacing:2px">${r.code}</strong><br>2. Mit deinem Microsoft-Konto anmelden und bestätigen – diese Seite merkt es von selbst.`;
+    box.innerHTML = `1. Öffne <a href="${r.url}" target="_blank" rel="noopener">${r.url}</a> und gib diesen Code ein: <strong style="font-size:20px;letter-spacing:2px">${r.code}</strong><br>2. Mit deinem Microsoft-Konto anmelden. Fragt Microsoft „Versuchen Sie, sich bei <strong>Microsoft Azure CLI</strong> anzumelden?“, mit <strong>Weiter</strong> bestätigen – das ist die Deploy-Automatik (sie meldet sich wie das Azure-Kommandozeilenwerkzeug an).<br>3. Diese Seite merkt es von selbst.`;
     const warte = async () => {
       const w = await (await fetch('/zugaenge/azure/warten', { method: 'POST' })).json();
       if (!w.ok) { box.textContent = w.text; return; }
