@@ -63,7 +63,7 @@ async function typen() {
   if (!j.ok) { box.textContent = j.error; return; }
   const gew = {{ (f.get('typ') or '') | tojson }};
   box.innerHTML = '<table><tr><th></th><th>Typ</th><th>Standort</th><th>vCPU</th><th>RAM</th><th>SSD</th><th>Monat</th><th>Stunde</th></tr>' +
-    j.typen.map((t, i) => { const k = t.name + '|' + t.ort; return '<tr><td><input type="radio" name="typ" value="' + esc(k) + '"' + ((gew ? gew === k : i === 0) ? ' checked' : '') + '></td><td><strong>' + esc(t.name) + '</strong></td><td>' + esc(t.ort) + '</td><td>' + t.cpu + '</td><td>' + t.ram + ' GB</td><td>' + t.disk + ' GB</td><td>' + t.monat.toFixed(2).replace('.', ',') + ' €</td><td>' + t.stunde.toFixed(4).replace('.', ',') + ' €</td></tr>'; }).join('') + '</table>';
+    j.typen.map((t, i) => { const k = t.name + '|' + t.ort, aus = t.kontingent === false; return '<tr' + (aus ? ' class="muted"' : '') + '><td><input type="radio" name="typ" value="' + esc(k) + '"' + (aus ? ' disabled' : ((gew ? gew === k : i === 0) ? ' checked' : '')) + '></td><td><strong>' + esc(t.name) + '</strong>' + (aus ? '<div class="small rot">Kontingent fehlt (' + esc(t.familie) + ') · <a href="' + esc(t.kontingent_url) + '" target="_blank" rel="noopener">beantragen ↗</a></div>' : '') + '</td><td>' + esc(t.ort) + '</td><td>' + t.cpu + '</td><td>' + t.ram + ' GB</td><td>' + t.disk + ' GB</td><td>' + t.monat.toFixed(2).replace('.', ',') + ' €</td><td>' + t.stunde.toFixed(4).replace('.', ',') + ' €</td></tr>'; }).join('') + '</table>';
 }
 function sync() {
   const a = art();

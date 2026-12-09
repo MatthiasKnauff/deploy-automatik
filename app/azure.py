@@ -189,20 +189,41 @@ class Azure:
 
     # Größen und Preise
     def typen(self):
+        """Größen je Standort mit Preis – und ob das Kontingent (vCPU je Größenfamilie und Region) im Abonnement reicht.
+        Neue Abonnements haben für viele Familien 0 vCPU; solche Größen stehen hinten mit „Kontingent fehlt“."""
         out = []
         for ort in ORTE:
             preise = _preise(ort)
-            groessen = self._req("GET", f"/subscriptions/{self.sub}/providers/Microsoft.Compute/locations/{ort}/vmSizes"
-                                        f"?api-version={V['vm']}").json().get("value", [])
-            for g in groessen:
-                ram = g.get("memoryInMB", 0) // 1024
-                if not GROESSEN.match(g["name"]) or not 8 <= ram <= 64 or g["name"] not in preise:
+            skus = self._req("GET", f"/subscriptions/{self.sub}/providers/Microsoft.Compute/skus?api-version=2021-07-01"
+                                    f"&$filter=location eq '{ort}'").json().get("value", [])
+            frei = {}
+            for u in self._req("GET", f"/subscriptions/{self.sub}/providers/Microsoft.Compute/locations/{ort}/usages"
+                                      f"?api-version={V['vm']}").json().get("value", []):
+                frei[u["name"]["value"].lower()] = int(u.get("limit", 0)) - int(u.get("currentValue", 0))
+            for g in skus:
+                if g.get("resourceType") != "virtualMachines" or not GROESSEN.match(g.get("name", "")) or g["name"] not in preise:
                     continue
+                if any(r.get("type") == "Location" for r in g.get("restrictions") or []):
+                    continue   # für dieses Abonnement am Standort nicht angeboten
+                cap = {c["name"]: c["value"] for c in g.get("capabilities") or []}
+                cpu, ram = int(float(cap.get("vCPUs", 0))), int(float(cap.get("MemoryGB", 0)))
+                if not 8 <= ram <= 64:
+                    continue
+                familie = (g.get("family") or "").lower()
+                reicht = min(frei.get(familie, 0), frei.get("cores", 0)) >= cpu
                 st = preise[g["name"]] * MWST
-                out.append({"name": g["name"], "cpu": g["numberOfCores"], "ram": ram, "disk": DISK_GB, "ort": ort,
-                            "ort_name": ORTE[ort], "stunde": round(st, 5), "monat": round(st * 730, 2)})
+                out.append({"name": g["name"], "cpu": cpu, "ram": ram, "disk": DISK_GB, "ort": ort, "ort_name": ORTE[ort],
+                            "stunde": round(st, 5), "monat": round(st * 730, 2), "kontingent": reicht,
+                            "familie": g.get("family", ""), "kontingent_url": self.kontingent_url(ort, g.get("family", ""), cpu)})
         reihe = list(ORTE)
-        return sorted(out, key=lambda x: (reihe.index(x["ort"]), x["monat"]))
+        return sorted(out, key=lambda x: (not x["kontingent"], reihe.index(x["ort"]), x["monat"]))
+
+    def kontingent_url(self, ort, familie, cpu):
+        """Antrag auf mehr vCPU im Portal, vorausgefüllt (wie in der Fehlermeldung von Azure)."""
+        p = {"subscriptionId": self.k.get("sub", ""), "command": "openQuotaApprovalBlade", "quotas": [{"location": ort, "providerId": "Microsoft.Compute",
+             "resourceName": familie, "quotaRequest": {"properties": {"limit": cpu, "unit": "Count", "name": {"value": familie}}}}]}
+        return ("https://portal.azure.com/#blade/Microsoft_Azure_Capacity/UsageAndQuota.ReactView/Parameters/"
+                + requests.utils.quote(json.dumps(p, separators=(",", ":")), safe=""))
 
     # Firewall (Netzwerk-Sicherheitsgruppe) – liegt in der Ressourcengruppe des Servers
     @staticmethod
