@@ -157,7 +157,7 @@ def zugaenge():
     k = azure.konto()
     az = {"angemeldet": azure.angemeldet(), "email": k.get("email", ""), "sub": k.get("sub", ""), "abo": k.get("abo_name", ""),
           "stand": st.get("azure_konto"), "abos": [], "fehler": "", "gh": azure_guthaben.stand(), "zuschuss": azure_guthaben.zuschuss(),
-          "heute": time.strftime("%Y-%m-%d")}
+          "heute": time.strftime("%Y-%m-%d"), "mfa": azure.mfa_noetig()}
     if az["gh"]:
         az["gh"]["text"] = azure_guthaben.text(az["gh"])
     if az["angemeldet"] and not az["sub"]:

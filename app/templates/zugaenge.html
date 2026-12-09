@@ -66,6 +66,9 @@
             <button class="danger klein">Abmelden</button></form></details>{% endif %}</td></tr>
   </table>
   <div id="azCode" class="info" style="display:none;margin-top:10px"></div>
+  {% if az.mfa %}<div class="warn" style="margin-top:10px"><strong>Neu anmelden mit zweitem Faktor:</strong> Azure lässt Änderungen (Server anlegen, anhalten, löschen) nur noch mit MFA zu.
+    „Neu anmelden“ – Microsoft fragt dann nach dem zweiten Faktor; ist noch keiner eingerichtet, führt es durch die Einrichtung (z. B. Microsoft Authenticator).
+    <a href="https://aka.ms/MFAforAzure" target="_blank" rel="noopener">Mehr bei Microsoft ↗</a></div>{% endif %}
   {% if az.angemeldet and az.sub %}
   <div class="{{ 'warn' if az.gh.status in ('knapp', 'aufgebraucht', 'keins') else 'info' }}" style="margin-top:10px">
     <strong>Guthaben (z. B. Non-Profit):</strong>

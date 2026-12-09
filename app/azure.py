@@ -49,8 +49,20 @@ def _post(url, data):
         raise ApiError(f"Microsoft nicht erreichbar: {e}")
 
 
+MFA_CLAIMS = '{"access_token":{"amr":{"values":["mfa"]}}}'
+
+
+def mfa_noetig():
+    """Hat Azure eine Änderung abgelehnt, weil die Anmeldung ohne zweiten Faktor war? (seit 2025 Pflicht für Schreibzugriffe)"""
+    return bool(db.get_setting("azure_claims"))
+
+
 def anmelden_start():
-    r = _post(f"{LOGIN}/organizations/oauth2/v2.0/devicecode", {"client_id": CLIENT, "scope": SCOPE})
+    """Mit gemerkter MFA-Forderung fragt Microsoft beim Anmelden nach dem zweiten Faktor (bzw. lässt ihn erst einrichten)."""
+    daten = {"client_id": CLIENT, "scope": SCOPE}
+    if db.get_setting("azure_claims"):
+        daten["claims"] = db.get_setting("azure_claims")
+    r = _post(f"{LOGIN}/organizations/oauth2/v2.0/devicecode", daten)
     if r.status_code != 200:
         raise ApiError(f"Microsoft: {r.status_code} {_message(r)}")
     j = r.json()
@@ -71,6 +83,7 @@ def anmelden_warten():
     j = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     if r.status_code == 200:
         db.set_setting("azure_geraet", "")
+        db.set_setting("azure_claims", "")
         k = _speichern(j, {})
         abos = Azure(k).abos()
         if len(abos) == 1:
@@ -141,6 +154,11 @@ class Azure:
             r = requests.request(method, MGMT + path, headers={"Authorization": "Bearer " + self._token()}, timeout=TIMEOUT, **kw)
         except requests.RequestException as e:
             raise ApiError(f"Azure nicht erreichbar: {e}")
+        if r.status_code == 401 and ("MFA" in r.text or "claims=" in r.headers.get("WWW-Authenticate", "")):
+            db.set_setting("azure_claims", _claims(r.headers.get("WWW-Authenticate", "")) or MFA_CLAIMS)
+            raise ApiError("Azure verlangt für Änderungen die Anmeldung mit zweitem Faktor (MFA). Unter Zugänge → Microsoft Azure "
+                           "„Neu anmelden“ – Microsoft fragt dann nach dem zweiten Faktor (bzw. lässt ihn einmal einrichten). "
+                           "Danach diesen Schritt wiederholen.")
         if r.status_code not in ok:
             raise ApiError(f"Azure {method} {path.split('?')[0].split('/providers/')[-1]}: {r.status_code} {_message(r)}")
         return r
@@ -274,6 +292,17 @@ class Azure:
 
     def portal(self, rg):
         return f"https://portal.azure.com/#@{self.k.get('tenant', '')}/resource{self._rg(rg)}/overview"
+
+
+def _claims(kopf):
+    """claims="<base64>" aus der Rückfrage von Azure (WWW-Authenticate) → JSON-Text, sonst leer."""
+    m = re.search(r'claims="([^"]+)"', kopf or "")
+    if not m:
+        return ""
+    try:
+        return base64.b64decode(m.group(1) + "=" * (-len(m.group(1)) % 4)).decode()
+    except ValueError:
+        return ""
 
 
 def _preise(ort):
