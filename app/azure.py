@@ -219,11 +219,26 @@ class Azure:
         return sorted(out, key=lambda x: (not x["kontingent"], reihe.index(x["ort"]), x["monat"]))
 
     def kontingent_url(self, ort, familie, cpu):
-        """Antrag auf mehr vCPU im Portal, vorausgefüllt (wie in der Fehlermeldung von Azure)."""
-        p = {"subscriptionId": self.k.get("sub", ""), "command": "openQuotaApprovalBlade", "quotas": [{"location": ort, "providerId": "Microsoft.Compute",
-             "resourceName": familie, "quotaRequest": {"properties": {"limit": cpu, "unit": "Count", "name": {"value": familie}}}}]}
-        return ("https://portal.azure.com/#blade/Microsoft_Azure_Capacity/UsageAndQuota.ReactView/Parameters/"
-                + requests.utils.quote(json.dumps(p, separators=(",", ":")), safe=""))
+        """Kontingente im Portal (der vorausgefüllte Antrag des Portals öffnet bei Sponsorships nicht – 09.12.2026)."""
+        return "https://portal.azure.com/#view/Microsoft_Azure_Capacity/QuotaMenuBlade/~/myQuotas"
+
+    def kontingent_anfragen(self, ort, familie, cpu):
+        """Mehr vCPU über die Quota-API beantragen: Größenfamilie und – wenn nötig – die vCPU der Region insgesamt,
+        jeweils auf „belegt + cpu“. Kleine Anträge genehmigt Azure meist selbst in Minuten. → Text für die Seite."""
+        self._req("POST", f"/subscriptions/{self.sub}/providers/Microsoft.Quota/register?api-version={V['res']}", ok=(200, 202))
+        basis = f"/subscriptions/{self.sub}/providers/Microsoft.Compute/locations/{ort}"
+        stand = {u["name"]["value"].lower(): u for u in self._req("GET", f"{basis}/usages?api-version={V['vm']}").json().get("value", [])}
+        out = []
+        for name in (familie, "cores"):
+            u = stand.get(name.lower()) or {"limit": 0, "currentValue": 0}
+            neu = int(u.get("currentValue", 0)) + cpu
+            if int(u.get("limit", 0)) >= neu:
+                continue
+            r = self._req("PUT", f"{basis}/providers/Microsoft.Quota/quotas/{name}?api-version=2023-02-01", ok=(200, 201, 202), json={
+                "properties": {"limit": {"limitObjectType": "LimitValue", "value": neu}, "name": {"value": name}}})
+            zustand = ((r.json() if r.text else {}).get("properties") or {}).get("provisioningState") or "beantragt"
+            out.append(f"{'vCPU der Region' if name == 'cores' else name}: {neu} ({zustand})")
+        return " · ".join(out) or "Kontingent reicht schon"
 
     # Firewall (Netzwerk-Sicherheitsgruppe) – liegt in der Ressourcengruppe des Servers
     @staticmethod

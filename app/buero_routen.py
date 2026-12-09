@@ -217,6 +217,17 @@ def cloud_typen():
         return jsonify(ok=False, error=str(ex))
 
 
+@bp.post("/api/azure/kontingent")
+@login_required
+def azure_kontingent():
+    j = request.get_json(force=True)
+    try:
+        text = azure.Azure(azure.konto()).kontingent_anfragen(j["ort"], j["familie"], int(j["cpu"]))
+        return jsonify(ok=True, text=text + " – Azure prüft meist in wenigen Minuten; danach „neu laden“.")
+    except (ApiError, KeyError, ValueError) as ex:
+        return jsonify(ok=False, text=str(ex))
+
+
 @bp.get("/s/<token>/einrichten.sh")
 def skript_link(token):
     """Einmal-Link für das Einrichtungsskript eines eigenen Servers (24 Stunden, einmal abrufbar, ohne Anmeldung)."""

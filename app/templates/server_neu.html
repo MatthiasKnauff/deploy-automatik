@@ -63,8 +63,18 @@ async function typen() {
   if (!j.ok) { box.textContent = j.error; return; }
   const gew = {{ (f.get('typ') or '') | tojson }};
   box.innerHTML = '<table><tr><th></th><th>Typ</th><th>Standort</th><th>vCPU</th><th>RAM</th><th>SSD</th><th>Monat</th><th>Stunde</th></tr>' +
-    j.typen.map((t, i) => { const k = t.name + '|' + t.ort, aus = t.kontingent === false; return '<tr' + (aus ? ' class="muted"' : '') + '><td><input type="radio" name="typ" value="' + esc(k) + '"' + (aus ? ' disabled' : ((gew ? gew === k : i === 0) ? ' checked' : '')) + '></td><td><strong>' + esc(t.name) + '</strong>' + (aus ? '<div class="small rot">Kontingent fehlt (' + esc(t.familie) + ') · <a href="' + esc(t.kontingent_url) + '" target="_blank" rel="noopener">beantragen ↗</a></div>' : '') + '</td><td>' + esc(t.ort) + '</td><td>' + t.cpu + '</td><td>' + t.ram + ' GB</td><td>' + t.disk + ' GB</td><td>' + t.monat.toFixed(2).replace('.', ',') + ' €</td><td>' + t.stunde.toFixed(4).replace('.', ',') + ' €</td></tr>'; }).join('') + '</table>';
+    j.typen.map((t, i) => { const k = t.name + '|' + t.ort, aus = t.kontingent === false; return '<tr' + (aus ? ' class="muted"' : '') + '><td><input type="radio" name="typ" value="' + esc(k) + '"' + (aus ? ' disabled' : ((gew ? gew === k : i === 0) ? ' checked' : '')) + '></td><td><strong>' + esc(t.name) + '</strong>' + (aus ? '<div class="small rot">Kontingent fehlt (' + esc(t.familie) + ') · <button type="button" class="secondary klein" data-kont="' + esc(JSON.stringify({ort: t.ort, familie: t.familie, cpu: t.cpu})) + '">beantragen</button> <span class="kont-stand"></span></div>' : '') + '</td><td>' + esc(t.ort) + '</td><td>' + t.cpu + '</td><td>' + t.ram + ' GB</td><td>' + t.disk + ' GB</td><td>' + t.monat.toFixed(2).replace('.', ',') + ' €</td><td>' + t.stunde.toFixed(4).replace('.', ',') + ' €</td></tr>'; }).join('') + '</table>';
 }
+document.getElementById('typen').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-kont]');
+  if (!b) return;
+  const st = b.parentElement.querySelector('.kont-stand');
+  b.disabled = true; st.textContent = 'wird beantragt …';
+  const r = await (await fetch('/api/azure/kontingent', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: b.dataset.kont })).json();
+  st.textContent = r.text;
+  if (r.ok) { const n = document.createElement('button'); n.type = 'button'; n.className = 'secondary klein'; n.textContent = 'neu laden';
+    n.addEventListener('click', () => { delete geladen[art()]; typen(); }); st.after(' ', n); } else b.disabled = false;
+});
 function sync() {
   const a = art();
   document.getElementById('box-eigen').style.display = a === 'eigen' ? 'block' : 'none';
