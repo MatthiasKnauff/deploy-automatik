@@ -418,6 +418,31 @@ def _zugaenge_pruefen():
         db.set_setting(f"zugang_gestoert_{art}", fehler)
 
 
+def firewall_nachziehen():
+    """Ändert sich die öffentliche Adresse der Automatik (z. B. Zwangstrennung am Anschluss), sperren die Cloud-Firewalls sie aus
+    Portainer (9443) und Proxy-Manager-Verwaltung (81) aus. Daher: eigene Adresse prüfen und frei_ips[0] (die der Automatik)
+    bei allen Cloud-Servern mit Firewall nachziehen. Von Hand freigeschaltete Adressen bleiben."""
+    ip = cloud.eigene_ip()
+    if not ip:
+        return
+    for p in db.projects():
+        d = p["data"]
+        if d.get("kind") != "server" or not d.get("firewall_id") or not d.get("cloud_id") or d.get("geloescht") or d.get("pausiert"):
+            continue
+        ips = d.get("frei_ips") or []
+        if ips and ips[0] == ip:
+            continue
+        neu = [ip] + [x for x in ips[1:] if x != ip]
+        try:
+            if not (d.get("offen_bis") and time.time() < d["offen_bis"]):   # gerade für alle offen: beim Schließen gilt die neue Liste
+                api_fuer(d).firewall_setzen(d["firewall_id"], neu)
+        except ApiError as ex:
+            db.add_log(p["id"], f"✗ Firewall: neue Adresse der Automatik {ip} nicht eingetragen – {ex}")
+            continue
+        db.update_project_data(p["id"], frei_ips=neu)
+        db.add_log(p["id"], f"Firewall: Adresse der Automatik hat sich geändert ({ips[0] if ips else '–'} → {ip}) – nachgezogen")
+
+
 def waechter(intervall=60):
     """Kostendeckel und Ablaufdatum der Cloud-Server: Warnung bei 80 %, bei 100 % bzw. Ablauf löschen (nur das stoppt die Kosten)."""
     def loop():
@@ -427,6 +452,8 @@ def waechter(intervall=60):
                 if n % max(1, 3600 // intervall) == 0:
                     _zugaenge_pruefen()
                     azure_guthaben.waechter_schritt()
+                if n % max(1, 300 // intervall) == 0:
+                    firewall_nachziehen()
                 n += 1
                 for p in db.projects():
                     d = p["data"]
