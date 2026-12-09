@@ -79,7 +79,19 @@
     <a class="small" href="https://portal.azure.com/#view/Microsoft_Azure_GTM/ModernBillingMenuBlade/~/PaymentMethods" target="_blank" rel="noopener">Azure-Guthaben im Portal ↗</a>
     <a class="small" href="https://www.microsoftazuresponsorships.com/balance" target="_blank" rel="noopener">Sponsorship-Portal ↗</a>
     <a class="small" href="https://nonprofit.microsoft.com/" target="_blank" rel="noopener">Nonprofit-Portal (Grant verlängern) ↗</a>
-    {% if az.gh.art == 'sponsorship' %}<div class="small">Ältere Sponsorships zeigen ihr Guthaben nur im Sponsorship-Portal – hier nur der Verbrauch.</div>{% endif %}
+    {% if az.gh.art == 'zuschuss' %}<div class="small muted">Aus dem eingetragenen Zuschuss: {{ '%.2f'|format(az.zuschuss.betrag) }} {{ az.zuschuss.waehrung }} ab {{ az.zuschuss.von }} − Verbrauch laut Azure {{ '%.2f'|format(az.gh.verbraucht or 0) }} {{ az.zuschuss.waehrung }} in {{ az.gh.abos }} Abonnement(s). Genau steht es im Sponsorship-Portal.</div>
+    {% elif az.gh.art == 'sponsorship' %}<div class="small">Ältere Sponsorships zeigen ihr Guthaben nur im Sponsorship-Portal – trag den Zuschuss unten ein, dann rechnet die Automatik mit.</div>{% endif %}
+    <details class="zg-mehr" {{ 'open' if az.gh.art == 'sponsorship' and not az.zuschuss }}><summary class="btn secondary klein">{{ 'Zuschuss ändern …' if az.zuschuss else 'Zuschuss eintragen …' }}</summary>
+      <form method="post" action="/zugaenge/azure/zuschuss" class="grid3" style="margin-top:6px">
+        <div><label>Betrag</label><input name="betrag" value="{{ az.zuschuss.betrag|int if az.zuschuss else '2000' }}" inputmode="decimal"></div>
+        <div><label>Währung</label><div class="row small"><label class="check"><input type="radio" name="waehrung" value="USD" {{ 'checked' if (az.zuschuss.waehrung or 'USD') == 'USD' }}> USD</label>
+          <label class="check"><input type="radio" name="waehrung" value="EUR" {{ 'checked' if az.zuschuss.waehrung == 'EUR' }}> EUR</label></div></div>
+        <div></div>
+        <div><label>gültig ab</label><input type="date" name="von" value="{{ az.zuschuss.von or az.heute }}"></div>
+        <div><label>gültig bis</label><input type="date" name="bis" value="{{ az.zuschuss.bis }}"></div>
+        <div style="align-self:end"><button class="klein">Speichern und prüfen</button></div>
+        <div class="hint" style="grid-column:1/-1">Steht in der Mail von Microsoft („2,000 USD … läuft am … ab“). Die Automatik zieht den Verbrauch aller Sponsorship-Abonnements seit „gültig ab“ ab. Betrag leeren = Eintrag entfernen.</div>
+      </form></details>
   </div>
   {% endif %}
   {% if az.angemeldet and not az.sub and az.abos %}

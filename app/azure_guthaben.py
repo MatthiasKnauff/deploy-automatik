@@ -84,14 +84,86 @@ def pruefen():
         except ApiError as ex:
             r["art"] = r["art"] or "unbekannt"
             r["hinweis"] = (r["hinweis"] + " · " if r["hinweis"] else "") + f"Guthaben nicht lesbar ({ex}) – im Portal nachsehen"
+    z = zuschuss()
+    if z and not (r["posten"] and not r.get("keins")):
+        _zuschuss(api, r, z)
     _bewerten(r)
     db.set_setting(KEY, json.dumps(r))
     return r
 
 
+# ------------------------------------------------------------------ eingetragener Zuschuss (ältere Sponsorships)
+ZKEY = "azure_zuschuss"
+USD_JE_EUR = 1.10   # nur für die Prognose, wenn der Zuschuss in USD läuft und Azure noch kaum Verbrauch kennt (ungefähr)
+
+
+def zuschuss():
+    try:
+        z = json.loads(db.get_setting(ZKEY) or "{}")
+    except ValueError:
+        return {}
+    return z if z.get("betrag") else {}
+
+
+def zuschuss_setzen(betrag, waehrung, von, bis):
+    """Leerer Betrag = Eintrag weg. Datumsangaben JJJJ-MM-TT."""
+    if not betrag:
+        db.set_setting(ZKEY, "")
+        return
+    dt.date.fromisoformat(von), dt.date.fromisoformat(bis)   # ValueError bei falschem Datum
+    db.set_setting(ZKEY, json.dumps({"betrag": float(betrag), "waehrung": waehrung if waehrung in ("USD", "EUR") else "USD",
+                                     "von": von, "bis": bis}))
+
+
+def _kosten(api, sub, von, bis, feld):
+    j = api._req("POST", f"/subscriptions/{sub}/providers/Microsoft.CostManagement/query?api-version=2023-03-01", json={
+        "type": "ActualCost", "timeframe": "Custom", "timePeriod": {"from": f"{von}T00:00:00Z", "to": f"{bis}T23:59:59Z"},
+        "dataset": {"granularity": "None", "aggregation": {"summe": {"name": feld, "function": "Sum"}}}}).json()
+    pr = j.get("properties") or {}
+    spalten = [c["name"] for c in pr.get("columns") or []]
+    zeilen = pr.get("rows") or []
+    if not zeilen:
+        return 0.0, ""
+    return float(zeilen[0][0]), (zeilen[0][spalten.index("Currency")] if "Currency" in spalten else ("USD" if feld == "CostUSD" else ""))
+
+
+def _zuschuss(api, r, z):
+    """Stand = eingetragener Betrag − Verbrauch seit Beginn in allen Sponsorship-Abonnements (sonst im gewählten)."""
+    heute = dt.date.today()
+    bis = min(heute, dt.date.fromisoformat(z["bis"]))
+    abos = []
+    for a in api.abos():
+        q = (api._req("GET", f"/subscriptions/{a['id']}?api-version={azure.V['sub']}").json().get("subscriptionPolicies") or {}).get("quotaId", "")
+        if q.startswith("Sponsored"):
+            abos.append(a["id"])
+    abos = abos or [api.sub]
+    verbraucht = 0.0
+    try:
+        for sub in abos:
+            betrag, w = _kosten(api, sub, z["von"], bis, "Cost")
+            if betrag and w and w != z["waehrung"] and z["waehrung"] == "USD":
+                betrag, w = _kosten(api, sub, z["von"], bis, "CostUSD")
+            if betrag and w and w != z["waehrung"]:
+                raise ApiError(f"Azure rechnet in {w}, der Zuschuss läuft in {z['waehrung']}")
+            verbraucht += betrag
+    except ApiError as ex:
+        r["hinweis"] = (r["hinweis"] + " · " if r["hinweis"] else "") + f"Verbrauch seit Beginn des Zuschusses nicht lesbar ({ex})"
+        return
+    rest = round(max(0.0, z["betrag"] - verbraucht), 2)
+    tage = max(1, (heute - dt.date.fromisoformat(z["von"])).days)
+    eigen = tagessatz_eur() * (USD_JE_EUR if z["waehrung"] == "USD" else 1)
+    r.update(art="zuschuss", guthaben=rest, ablauf=z["bis"], waehrung=z["waehrung"], keins=False, abos=len(abos),
+             verbraucht=round(verbraucht, 2), satz=round(max(verbraucht / tage, eigen) if tage >= 7 else eigen, 2),   # erste Woche: zu wenig Verlauf, Preise der Automatik
+             posten=[{"quelle": "Zuschuss (eingetragen)", "rest": rest, "start": z["betrag"], "waehrung": z["waehrung"], "ablauf": z["bis"]}])
+    if heute > dt.date.fromisoformat(z["bis"]):
+        r.update(keins=True, guthaben=0.0)
+
+
 def _bewerten(r):
     heute = dt.date.today()
-    if r["waehrung"] in ("", "EUR"):
+    if "satz" in r:
+        satz = r["satz"]   # eingetragener Zuschuss rechnet seinen Satz selbst
+    elif r["waehrung"] in ("", "EUR"):
         satz = tagessatz_eur()
     else:   # andere Währung: Verbrauch dieses Monats je Tag (Azure rechnet in der Währung des Guthabens)
         satz = round((r["monat"] or 0) / max(1, heute.day), 2)

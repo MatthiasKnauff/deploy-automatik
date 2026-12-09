@@ -211,3 +211,22 @@ def azure_guthaben_pruefen():
     except ApiError as ex:
         flash(str(ex), "fehler")
     return redirect(request.form.get("zurueck") or url_for("zugaenge.zugaenge") + "#azure")
+
+
+@bp.post("/zugaenge/azure/zuschuss")
+@login_required
+def azure_zuschuss():
+    f = request.form
+    try:
+        betrag = (f.get("betrag") or "").replace(".", "").replace(",", ".").strip() if "," in (f.get("betrag") or "") else (f.get("betrag") or "").strip()
+        azure_guthaben.zuschuss_setzen(float(betrag) if betrag else 0, f.get("waehrung", "USD"), f.get("von", ""), f.get("bis", ""))
+        if betrag:
+            r = azure_guthaben.pruefen()
+            flash("Zuschuss eingetragen – " + azure_guthaben.text(r), "ok")
+        else:
+            flash("Zuschuss-Eintrag entfernt.", "ok")
+    except ValueError:
+        flash("Betrag oder Datum ungültig.", "fehler")
+    except ApiError as ex:
+        flash(f"Eingetragen, aber nicht geprüft: {ex}", "fehler")
+    return redirect(url_for("zugaenge.zugaenge") + "#azure")
