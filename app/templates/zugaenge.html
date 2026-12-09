@@ -51,7 +51,8 @@
           {% elif az.fehler %}<span class="dot rot"></span>Störung<div class="small muted">{{ az.fehler }}</div>
           {% elif not az.sub %}<span class="dot grau"></span>angemeldet{% if az.email %} als {{ az.email }}{% endif %} – Abonnement wählen
           {% else %}{{ stand(az.stand) if az.stand else '<span class="dot gruen"></span>angemeldet' | safe }}
-            <div class="small muted">{{ az.email }} · Abonnement „{{ az.abo }}“</div>{% endif %}</td>
+            <div class="small muted">{{ az.email }} · Abonnement „{{ az.abo }}“ ·
+              {% if az.mit_mfa %}<span class="gruen">mit zweitem Faktor</span>{% elif az.mit_mfa is sameas false %}<span class="rot">ohne zweiten Faktor – Anlegen/Löschen geht nicht</span>{% else %}Faktor unbekannt{% endif %}</div>{% endif %}</td>
       <td class="small links"><a href="https://portal.azure.com/#view/HubsExtension/BrowseResourceGroups" target="_blank" rel="noopener">Ressourcengruppen ↗</a>
         <a href="https://portal.azure.com/#view/Microsoft_Azure_Billing/SubscriptionsBladeV2" target="_blank" rel="noopener">Abonnements ↗</a>
         <a href="https://portal.azure.com/#view/Microsoft_Azure_CostManagement/Menu/~/costanalysis" target="_blank" rel="noopener">Kosten ↗</a>

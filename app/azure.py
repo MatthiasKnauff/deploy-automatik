@@ -84,9 +84,13 @@ def anmelden_warten():
     if r.status_code == 200:
         db.set_setting("azure_geraet", "")
         db.set_setting("azure_claims", "")
+        alt = konto()
         k = _speichern(j, {})
         abos = Azure(k).abos()
-        if len(abos) == 1:
+        if alt.get("sub") in {a["id"] for a in abos}:   # neu angemeldet (z. B. mit MFA): gewähltes Abonnement bleibt
+            k.update(sub=alt["sub"], abo_name=alt.get("abo_name", ""))
+            db.set_setting(KEY, json.dumps(k))
+        elif len(abos) == 1:
             abo_setzen(abos[0]["id"])
         return "ok"
     if j.get("error") in ("authorization_pending", "slow_down"):
@@ -101,6 +105,11 @@ def _speichern(j, alt):
     k.update(access_token=j["access_token"], ablauf=time.time() + int(j.get("expires_in", 3600)) - 120)
     if j.get("refresh_token"):
         k["refresh_token"] = j["refresh_token"]
+    try:   # mit zweitem Faktor angemeldet? (amr im Zugriffstoken) – Azure verlangt das für Änderungen
+        teil = j["access_token"].split(".")[1]
+        k["mfa"] = "mfa" in (json.loads(base64.urlsafe_b64decode(teil + "=" * (-len(teil) % 4))).get("amr") or [])
+    except (ValueError, IndexError):
+        pass
     if j.get("id_token"):
         try:
             teil = j["id_token"].split(".")[1]
