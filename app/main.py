@@ -326,7 +326,7 @@ def project(pid):
         return redirect("/")
     steps = db.steps(pid)
     if p["data"].get("kind") == "server":
-        return render_template("server_projekt.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), anbieter_links=_zg_links(p["data"]),
+        return render_template("server_projekt.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), anbieter_links=_zg_links(p["data"]), azure_gh=_zg_gh(p["data"]),
                                state=_state(pid, steps), kosten=kostenrechnung.bisher(p["data"]), kd=kostenrechnung.diagramm(p["data"]), kd_svg=kostenrechnung.svg(kostenrechnung.diagramm(p["data"])), geheim=buero.geheim(pid), now=time.time(),
                                ich_ip=_buero_client_ip())
     links = _links(p)
@@ -934,7 +934,7 @@ from . import buero  # noqa: E402  (Schritte für Büro und Server melden sich b
 from .buero_routen import bp as _buero_bp, client_ip as _buero_client_ip  # noqa: E402
 
 app.register_blueprint(_buero_bp)
-from .zugaenge import bp as _zugaenge_bp, server_links as _zg_links  # noqa: E402
+from .zugaenge import azure_gh as _zg_gh, bp as _zugaenge_bp, server_links as _zg_links  # noqa: E402
 app.register_blueprint(_zugaenge_bp)
 from . import sicherung as _sicherung  # noqa: E402
 from .sicherung_routen import bp as _sicherung_bp  # noqa: E402

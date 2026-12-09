@@ -7,7 +7,7 @@ import time
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from . import azure, cloud, db, gdrive, melden
+from . import azure, azure_guthaben, cloud, db, gdrive, melden
 from .clients import ApiError, GitHub, Portainer, ProxyManager
 from .main import login_required
 
@@ -40,6 +40,14 @@ def server_links(d):
     if d.get("anbieter") == "hetzner" and d.get("cloud_id"):
         return [("Hetzner Console (Projekt → Server)", "https://console.hetzner.com/projects")]
     return []
+
+
+def azure_gh(d):
+    """Guthaben-Stand für die Seite eines Azure-Servers (zuletzt geprüft, ohne neue Abfrage)."""
+    if d.get("anbieter") != "azure":
+        return None
+    g = azure_guthaben.stand()
+    return {**g, "text": azure_guthaben.text(g)} if g else None
 
 
 def _stand():
@@ -148,7 +156,9 @@ def zugaenge():
             google["fehler"] = str(ex)
     k = azure.konto()
     az = {"angemeldet": azure.angemeldet(), "email": k.get("email", ""), "sub": k.get("sub", ""), "abo": k.get("abo_name", ""),
-          "stand": st.get("azure_konto"), "abos": [], "fehler": ""}
+          "stand": st.get("azure_konto"), "abos": [], "fehler": "", "gh": azure_guthaben.stand()}
+    if az["gh"]:
+        az["gh"]["text"] = azure_guthaben.text(az["gh"])
     if az["angemeldet"] and not az["sub"]:
         try:
             az["abos"] = azure.Azure(k).abos()

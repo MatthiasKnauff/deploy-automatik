@@ -35,6 +35,10 @@
       {% if d.deckel %}<div class="balken" style="width:220px"><span style="width:{{ [100, (kosten / d.deckel * 100)|round]|min }}%"></span></div>{% endif %}</div>
     <div class="muted small">{{ d.typ }} · {{ d.ort }} · {{ '%.4f'|format(d.stunde) }} € je Stunde, höchstens {{ '%.2f'|format(d.monat) }} € im Monat{% if d.anbieter == 'hetzner' %} · dazu IPv4 (höchstens 0,60 € im Monat){% elif d.anbieter == 'azure' %} · dazu Festplatte und feste IPv4 (ca. 15,40 € im Monat, auch angehalten){% endif %}</div>
   </div>
+  {% if d.anbieter == 'azure' and azure_gh %}
+  <div class="small {{ 'rot' if azure_gh.status in ('knapp', 'aufgebraucht') }}" style="margin-top:6px">Azure-Guthaben: {{ azure_gh.text }}
+    <form method="post" action="/zugaenge/azure/guthaben" style="display:inline"><input type="hidden" name="zurueck" value="/projekt/{{ p.id }}"><button class="secondary klein">Prüfen</button></form></div>
+  {% endif %}
   {% if kd_svg %}
   <div class="kd-rahmen">{{ kd_svg | safe }}</div>
   <div class="small muted kd-legende"><span class="kd-l kd-l-ist"></span>bisher <span class="kd-l kd-l-vor"></span>Vorschau

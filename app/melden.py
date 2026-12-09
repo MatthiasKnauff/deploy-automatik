@@ -50,7 +50,8 @@ def warnen(betreff, text):
 
 # Wann gemailt wird – in der App wählbar (Zugänge → Mailserver), ab Werk alle an
 ANLAESSE = [("deckel80", "bei {p} % des Kostendeckels"), ("vortag", "einen Tag vor dem Löschen (Deckel laut Vorschau oder Löschdatum)"),
-            ("geloescht", "wenn ein Server gelöscht wurde"), ("zugang", "wenn ein Zugang gestört ist (dann kann die Kostensperre nicht löschen)")]
+            ("geloescht", "wenn ein Server gelöscht wurde"), ("zugang", "wenn ein Zugang gestört ist (dann kann die Kostensperre nicht löschen)"),
+            ("guthaben", "wenn das Azure-Guthaben (z. B. Non-Profit) nicht bis zu seinem Ablauf reicht oder aufgebraucht ist")]
 
 
 def an(anlass):

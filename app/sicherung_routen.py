@@ -1,7 +1,7 @@
 """Oberfläche der Sicherung (GO 08.12.2026): Google Drive unter Zugänge, Seite „Sicherung“ je Server, Pausieren/Fortsetzen."""
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 
-from . import azure, db, gdrive, sicherung
+from . import azure, azure_guthaben, db, gdrive, sicherung
 from .clients import ApiError
 from .main import login_required
 
@@ -200,3 +200,14 @@ def azure_abmelden():
         azure.abmelden()
         flash("Bei Azure abgemeldet. Unter portal.azure.com laufen deine Server weiter, bis du sie dort löschst.", "ok")
     return redirect(url_for("zugaenge.zugaenge") + "#azure")
+
+
+@bp.post("/zugaenge/azure/guthaben")
+@login_required
+def azure_guthaben_pruefen():
+    try:
+        r = azure_guthaben.pruefen()
+        flash("Azure-Guthaben: " + azure_guthaben.text(r), "fehler" if r["status"] in ("knapp", "aufgebraucht") else "ok")
+    except ApiError as ex:
+        flash(str(ex), "fehler")
+    return redirect(request.form.get("zurueck") or url_for("zugaenge.zugaenge") + "#azure")

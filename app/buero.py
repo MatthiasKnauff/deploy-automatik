@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 
-from . import cloud, db, runner
+from . import azure_guthaben, cloud, db, runner
 from . import kosten as kostenrechnung
 from . import melden
 from .clients import ApiError, GitHub, Portainer, ProxyManager, interval_of
@@ -426,6 +426,7 @@ def waechter(intervall=60):
             try:
                 if n % max(1, 3600 // intervall) == 0:
                     _zugaenge_pruefen()
+                    azure_guthaben.waechter_schritt()
                 n += 1
                 for p in db.projects():
                     d = p["data"]

@@ -66,6 +66,21 @@
             <button class="danger klein">Abmelden</button></form></details>{% endif %}</td></tr>
   </table>
   <div id="azCode" class="info" style="display:none;margin-top:10px"></div>
+  {% if az.angemeldet and az.sub %}
+  <div class="{{ 'warn' if az.gh.status in ('knapp', 'aufgebraucht') else 'info' }}" style="margin-top:10px">
+    <strong>Guthaben (z. B. Non-Profit):</strong>
+    {% if az.gh %}{{ az.gh.text }}.
+      <div class="small muted">{% if az.gh.monat is not none %}Verbrauch dieser Monat laut Azure: {{ '%.2f'|format(az.gh.monat) }} {{ az.gh.waehrung or '€' }} · {% endif %}Tagesverbrauch der Server hier etwa {{ '%.2f'|format(az.gh.satz or 0) }} {{ az.gh.waehrung or '€' }} (netto)
+        {% for x in az.gh.posten %}<br>{{ x.quelle or 'Guthaben' }}: noch {{ '%.2f'|format(x.rest) }} von {{ '%.2f'|format(x.start) }} {{ x.waehrung }}{% if x.ablauf %}, gültig bis {{ x.ablauf }}{% endif %}{% endfor %}
+        {% if az.gh.hinweis %}<br>{{ az.gh.hinweis }}{% endif %}
+        <br>geprüft {{ az.gh.ts | int | datum }} – von selbst alle 6 Stunden; wird es knapp, kommt eine Mail.</div>
+    {% else %}noch nicht geprüft.{% endif %}
+    <form method="post" action="/zugaenge/azure/guthaben" style="display:inline"><button class="secondary klein">Jetzt prüfen</button></form>
+    <a class="small" href="https://portal.azure.com/#view/Microsoft_Azure_GTM/ModernBillingMenuBlade/~/PaymentMethods" target="_blank" rel="noopener">Azure-Guthaben im Portal ↗</a>
+    <a class="small" href="https://www.microsoftazuresponsorships.com/balance" target="_blank" rel="noopener">Sponsorship-Portal ↗</a>
+    {% if az.gh.art == 'sponsorship' %}<div class="small">Ältere Sponsorships zeigen ihr Guthaben nur im Sponsorship-Portal – hier nur der Verbrauch.</div>{% endif %}
+  </div>
+  {% endif %}
   {% if az.angemeldet and not az.sub and az.abos %}
   <form method="post" action="/zugaenge/azure/abo" style="margin-top:10px">
     <div class="small"><strong>In welchem Abonnement sollen die Server laufen?</strong></div>
