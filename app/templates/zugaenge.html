@@ -67,7 +67,7 @@
   </table>
   <div id="azCode" class="info" style="display:none;margin-top:10px"></div>
   {% if az.angemeldet and az.sub %}
-  <div class="{{ 'warn' if az.gh.status in ('knapp', 'aufgebraucht') else 'info' }}" style="margin-top:10px">
+  <div class="{{ 'warn' if az.gh.status in ('knapp', 'aufgebraucht', 'keins') else 'info' }}" style="margin-top:10px">
     <strong>Guthaben (z. B. Non-Profit):</strong>
     {% if az.gh %}{{ az.gh.text }}.
       <div class="small muted">{% if az.gh.monat is not none %}Verbrauch dieser Monat laut Azure: {{ '%.2f'|format(az.gh.monat) }} {{ az.gh.waehrung or '€' }} · {% endif %}Tagesverbrauch der Server hier etwa {{ '%.2f'|format(az.gh.satz or 0) }} {{ az.gh.waehrung or '€' }} (netto)
@@ -78,6 +78,7 @@
     <form method="post" action="/zugaenge/azure/guthaben" style="display:inline"><button class="secondary klein">Jetzt prüfen</button></form>
     <a class="small" href="https://portal.azure.com/#view/Microsoft_Azure_GTM/ModernBillingMenuBlade/~/PaymentMethods" target="_blank" rel="noopener">Azure-Guthaben im Portal ↗</a>
     <a class="small" href="https://www.microsoftazuresponsorships.com/balance" target="_blank" rel="noopener">Sponsorship-Portal ↗</a>
+    <a class="small" href="https://nonprofit.microsoft.com/" target="_blank" rel="noopener">Nonprofit-Portal (Grant verlängern) ↗</a>
     {% if az.gh.art == 'sponsorship' %}<div class="small">Ältere Sponsorships zeigen ihr Guthaben nur im Sponsorship-Portal – hier nur der Verbrauch.</div>{% endif %}
   </div>
   {% endif %}

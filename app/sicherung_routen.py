@@ -207,7 +207,7 @@ def azure_abmelden():
 def azure_guthaben_pruefen():
     try:
         r = azure_guthaben.pruefen()
-        flash("Azure-Guthaben: " + azure_guthaben.text(r), "fehler" if r["status"] in ("knapp", "aufgebraucht") else "ok")
+        flash("Azure-Guthaben: " + azure_guthaben.text(r), "fehler" if r["status"] in ("knapp", "aufgebraucht", "keins") else "ok")
     except ApiError as ex:
         flash(str(ex), "fehler")
     return redirect(request.form.get("zurueck") or url_for("zugaenge.zugaenge") + "#azure")

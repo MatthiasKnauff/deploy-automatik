@@ -80,7 +80,7 @@ def pruefen():
                 r["waehrung"] = r["waehrung"] or r["posten"][0]["waehrung"]
                 r["ablauf"] = min(x["ablauf"] for x in r["posten"] if x["ablauf"]) if any(x["ablauf"] for x in r["posten"]) else ""
             else:
-                r["guthaben"] = 0.0
+                r["guthaben"], r["keins"] = 0.0, True   # nichts Aktives: abgelaufen (z. B. Grant nicht verlängert) oder nie da
         except ApiError as ex:
             r["art"] = r["art"] or "unbekannt"
             r["hinweis"] = (r["hinweis"] + " · " if r["hinweis"] else "") + f"Guthaben nicht lesbar ({ex}) – im Portal nachsehen"
@@ -98,6 +98,9 @@ def _bewerten(r):
     r["satz"] = satz
     if r["guthaben"] is None:
         r["status"] = "unbekannt"
+        return
+    if r.get("keins"):
+        r["status"], r["reicht_bis"] = "keins", ""
         return
     if r["guthaben"] <= 0:
         r["status"], r["reicht_bis"] = "aufgebraucht", ""
@@ -117,6 +120,9 @@ def stand():
 
 def text(r):
     w = r.get("waehrung") or "€"
+    if r.get("status") == "keins":
+        return ("Kein aktives Guthaben – Azure rechnet nach Verbrauch ab (ein Non-Profit-Grant läuft ein Jahr und muss jedes Jahr "
+                "verlängert werden; Stand und Ablauf im Sponsorship-Portal)")
     if r.get("status") == "aufgebraucht":
         return "Guthaben aufgebraucht – Azure rechnet jetzt nach Verbrauch ab"
     if r.get("status") == "knapp":
@@ -143,7 +149,7 @@ def waechter_schritt():
         r = pruefen()
     except ApiError:
         return   # gestörter Zugang meldet _zugaenge_pruefen
-    if r["status"] in ("knapp", "aufgebraucht") and r["status"] != alt:
-        melden.melden("guthaben", f"Azure-Guthaben: {'aufgebraucht' if r['status'] == 'aufgebraucht' else 'reicht nicht bis zum Ablauf'}",
+    if r["status"] in ("knapp", "aufgebraucht", "keins") and r["status"] != alt and (r["status"] != "keins" or r["satz"] > 0):
+        melden.melden("guthaben", f"Azure-Guthaben: {dict(aufgebraucht='aufgebraucht', keins='kein aktives Guthaben').get(r['status'], 'reicht nicht bis zum Ablauf')}",
                       text(r) + f".\nTagesverbrauch der Azure-Server etwa {r['satz']:.2f} {r['waehrung'] or '€'}."
                       "\nIn der Deploy-Automatik: Server anhalten oder verkleinern. Guthaben im Portal: " + PORTAL)
