@@ -214,7 +214,7 @@ echo "${BRANCH} -> ${IMAGE}"
 
 
 def compose_template(p):
-    env_keys = sorted(set(p["test"]["env"]) | set(p["prod"]["env"]))
+    env_keys = sorted(set((p.get("test") or {}).get("env") or {}) | set(p["prod"]["env"]))
     lines = [
         "# Vorlage für Test- und Produktivserver.",
         "# Image und Umgebung trägt die Pipeline ein; HOST_PORT und die übrigen Variablen kommen aus dem Portainer-Stack.",
@@ -560,7 +560,7 @@ def readme(p, owner):
 
 | | Server |
 |---|---|
-| Test | {ziel(t)} |
+| Test | {ziel(t) if t else "kein Testserver – ein Push baut nur das Image, erst die Freigabe bringt es auf den Server"} |
 | Produktiv | {ziel(pr)} |
 
 ## Aufbau

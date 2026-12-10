@@ -52,6 +52,9 @@
   {% for which, label, cls, default_idx in [('test','Testserver','tag-test',0), ('prod','Produktivserver','tag-prod',1)] %}
   <div class="envbox panel">
     <h3 class="{{ cls }}">{{ label }}</h3>
+    {% if which == 'test' %}<label class="check" style="margin:4px 0 0"><input type="checkbox" name="ohne_test" value="1" id="ohne_test" {{ 'checked' if f.get('ohne_test') == '1' }}> Ohne Testserver</label>
+    <div class="hint">Nur ein Produktivserver – z. B. wenn die App ein Gerät (Heizung, Zähler) nur einmal ansprechen darf. Jeder Push baut dann nur das Image; auf den Server kommt es mit der Freigabe.</div>{% endif %}
+    <div class="env-felder" id="{{ which }}_felder">
     <div class="hint">{{ 'Bekommt jeden Push auf main automatisch.' if which == 'test' else 'Bekommt nur freigegebene Versionen (Releases).' }}</div>
     <label>Docker-Server</label>
     {% set chosen = f.get(which ~ '_server') or (servers[default_idx].id if servers|length > default_idx else servers[0].id)|string %}
@@ -75,6 +78,7 @@
     <div class="hint">Ohne Haken holst du neue Versionen in Portainer selbst („Pull and redeploy“).</div>
     <label>Umgebungsvariablen (optional)</label>
     <textarea name="{{ which }}_env" placeholder="NAME=Wert">{{ f.get(which ~ '_env','') }}</textarea>
+    </div>
   </div>
   {% endfor %}
 </div>
@@ -83,6 +87,10 @@
 </form>
 
 <script>
+// Ohne Testserver: Felder des Testservers ausblenden und nicht verlangen
+const ohneTest = document.getElementById('ohne_test'), testFelder = document.getElementById('test_felder');
+const testUmschalten = () => { testFelder.hidden = ohneTest.checked; testFelder.querySelectorAll('[required]').forEach(x => x.disabled = ohneTest.checked); };
+ohneTest.addEventListener('change', testUmschalten); testUmschalten();
 const name = document.getElementById('name'), slug = document.getElementById('slug');
 let touched = !!slug.value;
 slug.addEventListener('input', () => touched = true);

@@ -242,8 +242,11 @@ def new_project():
         except (ValueError, AssertionError):
             errors.append("Container-Port ungültig.")
             cport = 0
-        envs = {}
+        envs = {"test": None}
+        ohne_test = f.get("ohne_test") == "1"   # nur ein Produktivserver (z. B. App, die ein Gerät nur einmal ansprechen darf)
         for which, label in (("test", "Test"), ("prod", "Produktiv")):
+            if which == "test" and ohne_test:
+                continue
             try:
                 hport = int(f.get(f"{which}_port") or 0)
                 assert 1 <= hport <= 65535
@@ -273,14 +276,14 @@ def new_project():
                            "std_user": f.get("std_user") == "1" and bool(runner.std_user()),
                            "domain": domain, "env": env, "volume_name": f"{slug}-{which}",
                            "data_path": _volume_location(srv, f"{slug}-{which}") if srv else ""}
-        if f.get("test_server") and f.get("test_server") == f.get("prod_server") \
+        if not ohne_test and f.get("test_server") and f.get("test_server") == f.get("prod_server") \
                 and f.get("test_port") == f.get("prod_port"):
             errors.append("Test und Produktiv brauchen auf demselben Server verschiedene Ports.")
         volume = f.get("volume_path", "").strip()
         if volume and not volume.startswith("/"):
             errors.append("Datenordner im Container muss mit / beginnen.")
         if not volume:
-            for e in envs.values():
+            for e in [x for x in envs.values() if x]:
                 e.update(volume_name="", data_path="")
         upload_path = ""
         eigene_compose = False
@@ -308,8 +311,8 @@ def new_project():
             "container_port": cport, "volume_path": volume, "test": envs["test"], "prod": envs["prod"],
             "upload": upload_path, "ordner": f.get("ordner", "").strip()[:60], "eigene_compose": eigene_compose,
         }
-        pid = db.create_project(name, slug, data, runner.STEPS)
-        db.add_log(pid, f"Projekt angelegt: {owner}/{slug}")
+        pid = db.create_project(name, slug, data, [s for s in runner.STEPS if not (ohne_test and s[0].startswith("test_"))])
+        db.add_log(pid, f"Projekt angelegt: {owner}/{slug}" + (" – ohne Testserver" if ohne_test else ""))
         if upload_path:
             db.add_log(pid, "ZIP: " + ", ".join(notes))
         runner.start(pid)
