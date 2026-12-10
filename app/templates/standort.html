@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ s.name or 'Neuer Standort' }} – Deploy-Automatik{% endblock %}
-{% block content %}
+{% block content %}{% import "_instanzen.html" as T %}
 <div class="krumen">Hardware &amp; Cloud › <b>{{ s.name or 'Neuer Standort' }}</b></div>
 <h1>{{ s.name or 'Neuer Standort' }} <span class="small muted">Proxmox</span></h1>
 
@@ -9,8 +9,8 @@
   <div class="row"><h2 style="margin:0">Zugänge</h2><span class="spacer"></span>
     <form method="post" action="/standort/{{ s.id }}/einlesen"><button class="secondary">Neu einlesen</button></form></div>
   <table class="zug" style="margin-top:8px">
-    <tr><td style="width:170px">Proxmox</td><td>{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }} ↗</a>{% else %}<span class="muted">keine Adresse</span>{% endif %}</td>
-      <td style="width:300px" class="small">{% if s.token_id %}API-Token <code>{{ s.token_id }}</code> hinterlegt{% else %}<span class="muted">kein Token – unten eintragen</span>{% endif %}</td></tr>
+    <tr><td style="width:300px">Proxmox<div class="zw">Oberfläche des Proxmox-Rechners: alle LXC und VMs dieses Standorts, Sicherungen, Konsole. Anmeldung mit deinem Proxmox-Konto.</div></td><td>{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }} ↗</a>{% else %}<span class="muted">keine Adresse</span>{% endif %}</td>
+      <td style="width:300px" class="small">{% if s.token_id %}<div class="zw">Token, mit dem die Automatik stündlich nur liest, welche Server hier laufen:</div>API-Token <code>{{ s.token_id }}</code> hinterlegt{% else %}<span class="muted">kein Token – unten eintragen</span>{% endif %}</td></tr>
   </table>
   <div class="small {{ 'rot' if s.fehler else 'muted' }}" style="margin-top:8px">
     {% if s.fehler %}Zuletzt nicht gelesen: {{ s.fehler }}{% elif s.stand %}Eingelesen {{ s.stand|int|datum }} – {{ s.gaeste|length }} Gäste; liest stündlich von selbst nach.{% endif %}</div>
@@ -37,6 +37,12 @@
   <p class="hint">Normalerweise ordnet die Automatik über die Adresse zu – von Hand nur, wenn der Server eine andere Adresse hat als in Proxmox.</p>
   {% endif %}
 </div>
+
+{% set hier = [] %}{% for x in server %}{% for r in (inst.get(x.id) or []) %}{% set _ = hier.append(r) %}{% endfor %}{% endfor %}
+{% if hier %}<div class="panel">
+  <h2>Instanzen an diesem Standort</h2>
+  {{ T.instanz_tabelle(hier, SERVER, True) }}
+</div>{% endif %}
 {% endif %}
 
 <form class="panel" method="post">

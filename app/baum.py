@@ -33,7 +33,8 @@ def instanzen():
             if isinstance(e, dict) and e.get("server_id"):
                 out.setdefault(e["server_id"], []).append({"pid": p["id"], "w": w, "name": p["name"], "umg": UMG[w],
                                                            "port": e.get("host_port"), "domain": e.get("domain") or "",
-                                                           "fehler": p["id"] in fehler})
+                                                           "fehler": p["id"] in fehler, "kommentar": e.get("kommentar") or "",
+                                                           "app_kommentar": d.get("kommentar") or "", "sid": e["server_id"]})
     for lst in out.values():
         lst.sort(key=lambda i: (i["name"].lower(), i["w"]))
     return out
@@ -65,7 +66,8 @@ def menue(pfad=""):
     def instanz_zeilen(eltern, sid, ebene):
         for i in inst.get(sid, []):
             hw.append(_zeile(f"in:{i['pid']}:{i['w']}", eltern, ebene, i["name"], f"/instanz/{i['pid']}/{i['w']}", art=i["umg"],
-                             ort=f":{i['port']}", dot="rot" if i["fehler"] else "gruen", typ="instanz", umg=i["w"]))
+                             ort=f":{i['port']}", dot="rot" if i["fehler"] else "gruen", typ="instanz", umg=i["w"],
+                             unter=i["kommentar"]))
 
     for st in standorte:
         srv = [x for x in servers if x.get("standort_id") == st["id"] and x["id"] not in cloud_sids]
@@ -119,11 +121,12 @@ def menue(pfad=""):
             orte = [(w, d[w]) for w in UMG if isinstance(d.get(w), dict) and d[w].get("server_id")]
             apps.append(_zeile(f"ap:{p['id']}", f"gr:{g}", 1, p["name"], f"/projekt/{p['id']}",
                                art="Büro" if d.get("kind") == "buero" else "App", ort=f"{len(orte)} Instanz" + ("en" if len(orte) != 1 else ""),
-                               dot="rot" if p["id"] in fehler else "gruen", typ="app", kachel="buero" if d.get("kind") == "buero" else "app"))
+                               dot="rot" if p["id"] in fehler else "gruen", typ="app", kachel="buero" if d.get("kind") == "buero" else "app",
+                               unter=d.get("kommentar") or ("Büro" if d.get("kind") == "buero" else "App") + f" · {len(orte)} Instanz" + ("en" if len(orte) != 1 else "")))
             for w, e in orte:
                 st, sv = wo.get(e["server_id"], ("?", "?"))
                 apps.append(_zeile(f"ai:{p['id']}:{w}", f"ap:{p['id']}", 2, f"{st} › {sv}" if st else sv, f"/instanz/{p['id']}/{w}", art=UMG[w],
-                                   ort=f":{e.get('host_port')}", typ="instanz", umg=w))
+                                   ort=f":{e.get('host_port')}", typ="instanz", umg=w, unter=e.get("kommentar") or ""))
     # offen: die Vorfahren der aktuellen Seite (der Rest wie zuletzt im Browser)
     alle = {z["id"]: z for z in hw + apps}
     hier = {z["id"] for z in hw + apps if z["href"] and z["href"] == pfad}
@@ -269,6 +272,32 @@ def standort_loeschen(sid):
     db.delete_standort(sid)
     flash("Standort entfernt – Server und Apps bleiben, sie stehen jetzt unter „Weitere Server“.", "ok")
     return redirect("/")
+
+
+# ------------------------------------------------------------------ Kommentare (App und Instanz getrennt)
+@bp.post("/kommentar")
+@login_required
+def kommentar():
+    """{pid, w?, text}: ohne w der Kommentar der App, mit w der Kommentar der Instanz (Test/Produktiv/Partnerportal)."""
+    j = request.get_json(force=True)
+    p = db.project(int(j.get("pid") or 0))
+    w = j.get("w") or ""
+    text = " ".join(str(j.get("text") or "").split())[:300]
+    if not p or (w and (w not in UMG or not isinstance(p["data"].get(w), dict))):
+        return jsonify(ok=False, text="Nicht gefunden."), 404
+    d = p["data"]
+    if w:
+        alt = d[w].get("kommentar") or ""
+        e = dict(d[w])
+        if text:
+            e["kommentar"] = text
+        else:
+            e.pop("kommentar", None)
+        db.update_project_data(p["id"], **{w: e})
+    else:
+        alt = d.get("kommentar") or ""
+        db.update_project_data(p["id"], kommentar=text)
+    return jsonify(ok=True, alt=alt, text=text)
 
 
 # ------------------------------------------------------------------ Server (Docker)

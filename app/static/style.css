@@ -240,3 +240,21 @@ table.zug { width: 100%; border-collapse: collapse; }
 .schale main .badge { border-radius: 5px; }
 .schale main .envbox { border-radius: 10px; background: #fafbfc; }
 .schale main .krumen { font-size: 12px; }
+/* Instanz-Tabelle (ein Baustein für Server, Standort): feste Spalten, Kommentar direkt bearbeitbar */
+.tab-roll { overflow-x: auto; }
+table.inst { table-layout: fixed; min-width: 720px; }
+table.inst col.c-app { width: 28%; } table.inst col.c-srv { width: 110px; } table.inst col.c-umg { width: 118px; }
+table.inst col.c-port { width: 64px; } table.inst col.c-adr { width: 26%; }
+table.inst td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 6px 8px; }
+table.inst .r { text-align: right; }
+.mono { font-family: ui-monospace, monospace; font-size: 13px; }
+td.kom { padding: 3px 6px !important; }
+input[data-kom] { width: 100%; font-size: 13.5px; border: 1px solid transparent; background: transparent; padding: 4px 6px; }
+input[data-kom]:hover { border-color: var(--line); background: #fff; }
+input[data-kom]:focus { background: #fff; }
+input[data-kom]::placeholder { color: #b4b6ba; }
+input.appkom { width: 340px; max-width: 100%; color: var(--muted); }
+.kom-hinweis { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1f2328; color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 13.5px; z-index: 50; display: flex; gap: 10px; align-items: center; }
+.zw { font-size: 12px; color: var(--muted); line-height: 1.35; margin: 2px 0 4px; font-weight: 400; }
+tr.komz td { padding-top: 0 !important; border-bottom: 1px solid var(--line); }
+tr:has(+ tr.komz) td { border-bottom: 0; }

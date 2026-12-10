@@ -5,19 +5,21 @@
 <div class="row"><h1 style="margin:0">{{ p.name }} <span class="small muted">{{ umg }}</span></h1><span class="spacer"></span>
   {% for x in andere %}<a class="btn secondary" href="/instanz/{{ p.id }}/{{ x }}">↔ {{ UMG[x] }}</a>{% endfor %}
   <a class="btn" href="/projekt/{{ p.id }}">Projekt: Repository, Pipeline, Freigabe</a></div>
+<input class="appkom" data-kom data-pid="{{ p.id }}" data-w="{{ w }}" value="{{ e.kommentar or '' }}" placeholder="Kommentar zu dieser Instanz ({{ umg }}) …" maxlength="300">
+{% if d.kommentar %}<div class="small muted" style="margin-top:4px">App: {{ d.kommentar }}</div>{% endif %}
 
 <div class="panel" style="margin-top:14px">
   <h2>Zugänge</h2>
   <table class="zug">
-    <tr><td style="width:170px">App</td><td>{% if e.domain %}<a href="https://{{ e.domain }}" target="_blank" rel="noopener">https://{{ e.domain }} ↗</a>{% elif srv %}<a href="http://{{ srv.host }}:{{ e.host_port }}" target="_blank" rel="noopener">http://{{ srv.host }}:{{ e.host_port }} ↗</a>{% endif %}</td>
-      <td style="width:320px">{% if std %}{{ std_name }} · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="std">anzeigen</button>
-        {% elif start %}admin · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="start:{{ p.id }}">Startkennwort</button>
+    <tr><td style="width:300px">App<div class="zw">Die App selbst im Browser. Das Kennwort rechts ist ein Konto IN der App – nicht Portainer oder Proxy.</div></td><td>{% if e.domain %}<a href="https://{{ e.domain }}" target="_blank" rel="noopener">https://{{ e.domain }} ↗</a>{% elif srv %}<a href="http://{{ srv.host }}:{{ e.host_port }}" target="_blank" rel="noopener">http://{{ srv.host }}:{{ e.host_port }} ↗</a>{% endif %}</td>
+      <td style="width:320px">{% if std %}<div class="zw">Standard-Benutzer der App:</div>{{ std_name }} · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="std">anzeigen</button>
+        {% elif start %}<div class="zw">Erstes Admin-Kennwort, das die Automatik beim Einrichten gesetzt hat – nach dem ersten Anmelden in der App ändern:</div>admin · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="start:{{ p.id }}">Startkennwort</button>
         {% else %}<span class="small muted">Kennwort nicht in der Automatik</span>{% endif %}
         <div><a class="small" href="/projekt/{{ p.id }}/zugang">Zugang setzen …</a></div></td></tr>
-    {% if srv and d.get(w ~ '_stack_id') %}<tr><td>Portainer-Stack</td><td><a href="{{ srv.url }}/#!/{{ srv.endpoint_id }}/docker/stacks/{{ e.stack_name or (p.slug ~ '-' ~ w) }}?id={{ d.get(w ~ '_stack_id') }}&amp;type=2&amp;regular=true" target="_blank" rel="noopener">{{ e.stack_name or (p.slug ~ '-' ~ w) }} ↗</a> <span class="small muted">auf {{ srv.name }}, Port {{ e.host_port }}</span></td><td></td></tr>{% endif %}
-    {% if px and d.get(w ~ '_proxy_id') %}<tr><td>Proxy-Host</td><td><a href="{{ px.url }}/nginx/proxy" target="_blank" rel="noopener">{{ e.domain }} ↗</a> <span class="small muted">· {{ px.name }}</span></td>
-      <td>{{ px.email }} · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="npm:{{ px.id }}">anzeigen</button></td></tr>{% endif %}
-    {% if d.repo_url %}<tr><td>Repository</td><td><a href="{{ d.repo_url }}" target="_blank" rel="noopener">{{ d.repo_url }} ↗</a></td><td></td></tr>{% endif %}
+    {% if srv and d.get(w ~ '_stack_id') %}<tr><td>Portainer-Stack<div class="zw">Der Container dieser Instanz in Portainer: Logs, Neustart, Umgebungsvariablen. Anmeldung wie beim Server.</div></td><td><a href="{{ srv.url }}/#!/{{ srv.endpoint_id }}/docker/stacks/{{ e.stack_name or (p.slug ~ '-' ~ w) }}?id={{ d.get(w ~ '_stack_id') }}&amp;type=2&amp;regular=true" target="_blank" rel="noopener">{{ e.stack_name or (p.slug ~ '-' ~ w) }} ↗</a> <span class="small muted">auf {{ srv.name }}, Port {{ e.host_port }}</span></td><td></td></tr>{% endif %}
+    {% if px and d.get(w ~ '_proxy_id') %}<tr><td>Proxy-Host<div class="zw">Eintrag im Proxy Manager für diese Domain: Weiterleitung auf Port {{ e.host_port }} und SSL-Zertifikat.</div></td><td><a href="{{ px.url }}/nginx/proxy" target="_blank" rel="noopener">{{ e.domain }} ↗</a> <span class="small muted">· {{ px.name }}</span></td>
+      <td><div class="zw">Anmeldung im Proxy Manager:</div>{{ px.email }} · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="npm:{{ px.id }}">anzeigen</button></td></tr>{% endif %}
+    {% if d.repo_url %}<tr><td>Repository<div class="zw">Quellcode bei GitHub. Ein Push startet die Pipeline (Testserver), eine Freigabe (Release) bringt den Stand in die Produktion.</div></td><td><a href="{{ d.repo_url }}" target="_blank" rel="noopener">{{ d.repo_url }} ↗</a></td><td></td></tr>{% endif %}
   </table>
   <p class="hint">Jedes Anzeigen eines Kennworts wird protokolliert.</p>
 </div>

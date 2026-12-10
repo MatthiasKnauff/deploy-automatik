@@ -1,0 +1,19 @@
+{# Eine Tabelle für alle Instanz-Listen (Server, Standort, …): feste Spalten, Kommentar je Instanz direkt bearbeitbar.
+   rows: aus baum.instanzen() – pid, w, name, umg, port, domain, fehler, kommentar, sid; SERVER = {sid: (Name, Adresse)} aus dem
+   Kontext; mit_server = Spalte „Server“ (z. B. am Standort). #}
+{% macro instanz_tabelle(rows, SERVER, mit_server=False) %}
+<div class="tab-roll"><table class="inst">
+  <colgroup><col class="c-app">{% if mit_server %}<col class="c-srv">{% endif %}<col class="c-umg"><col class="c-port"><col class="c-adr"><col></colgroup>
+  <thead><tr><th>App</th>{% if mit_server %}<th>Server</th>{% endif %}<th>Umgebung</th><th class="r">Port</th><th>Adresse</th><th>Kommentar</th></tr></thead>
+  <tbody>
+  {% for i in rows %}{% set h = (SERVER.get(i.sid) or ('?', ''))[1] %}
+  <tr><td title="{{ i.name }}{{ ' – ' ~ i.app_kommentar if i.app_kommentar }}"><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span><a href="/instanz/{{ i.pid }}/{{ i.w }}">{{ i.name }}</a></td>
+    {% if mit_server %}<td><a href="/host/{{ i.sid }}">{{ (SERVER.get(i.sid) or ('?', ''))[0] }}</a></td>{% endif %}
+    <td><span class="umg umg-{{ i.w }}">{{ i.umg }}</span></td>
+    <td class="r mono">{{ i.port }}</td>
+    <td>{% if i.domain %}<a href="https://{{ i.domain }}" target="_blank" rel="noopener" title="{{ i.domain }}">{{ i.domain }} ↗</a>{% else %}<a href="http://{{ h }}:{{ i.port }}" target="_blank" rel="noopener">{{ h }}:{{ i.port }} ↗</a>{% endif %}</td>
+    <td class="kom"><input data-kom data-pid="{{ i.pid }}" data-w="{{ i.w }}" value="{{ i.kommentar }}" placeholder="Kommentar …" maxlength="300" title="{{ i.kommentar }}"></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}

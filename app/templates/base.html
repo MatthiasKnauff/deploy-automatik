@@ -37,6 +37,28 @@ document.addEventListener('click', async (ev) => {
   const ziel = b.previousElementSibling;
   if (r.ok && ziel) { ziel.textContent = r.wert; ziel.classList.add('pw-offen'); b.remove(); } else if (ziel) ziel.textContent = r.text;
 });
+// Kommentare (App und Instanz getrennt): hineinklicken, schreiben, Enter oder Wegklicken speichert – mit Rückgängig im Hinweis
+(() => {
+  const senden = async (pid, w, text) => (await fetch('/kommentar', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ pid, w, text }) })).json();
+  const hinweis = (txt, zurueck) => {
+    document.querySelectorAll('.kom-hinweis').forEach(x => x.remove());
+    const h = document.createElement('div'); h.className = 'kom-hinweis'; h.textContent = txt + ' ';
+    if (zurueck) { const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary klein'; b.textContent = 'Rückgängig'; b.addEventListener('click', () => { zurueck(); h.remove(); }); h.append(b); }
+    document.body.append(h); setTimeout(() => h.remove(), 8000);
+  };
+  document.querySelectorAll('input[data-kom]').forEach(inp => {
+    let stand = inp.value;
+    const speichern = async () => {
+      if (inp.value.trim() === stand.trim()) return;
+      const r = await senden(+inp.dataset.pid, inp.dataset.w, inp.value);
+      if (!r.ok) { hinweis(r.text || 'Nicht gespeichert.'); inp.value = stand; return; }
+      const alt = r.alt; stand = inp.value = r.text; inp.title = r.text;
+      hinweis('Kommentar gespeichert.', async () => { await senden(+inp.dataset.pid, inp.dataset.w, alt); stand = inp.value = alt; inp.title = alt; });
+    };
+    inp.addEventListener('change', speichern);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } if (e.key === 'Escape') { inp.value = stand; inp.blur(); } });
+  });
+})();
 // Menü: Rollposition bleibt beim Seitenwechsel stehen; Breite ziehbar; Server per Drag & Drop auf einen Standort.
 (() => {
   const m = document.getElementById('menue');
