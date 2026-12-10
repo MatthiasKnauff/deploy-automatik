@@ -17,7 +17,7 @@
 <p class="small muted">Alle Zugänge an einer Stelle. Tokens und Kennwörter liegen nur verschlüsselt hier und gehen nie an den Browser.
   „Ersetzen“ prüft das neue Token, bevor es gespeichert wird – ein falsches ersetzt nie ein gutes.</p>
 
-<div class="panel">
+<div class="panel" id="cloud">
   <h2>Cloud &amp; DNS</h2>
   <table class="zg">
     <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
@@ -222,7 +222,7 @@
   <p class="row"><button>Speichern</button><button class="secondary" name="test" value="1">Speichern und Testmail</button></p>
 </form>
 
-<div class="panel">
+<div class="panel" id="server">
   <div class="row"><h2 style="margin:0">Docker-Server (Portainer)</h2><span class="spacer"></span><a class="btn secondary" href="/server/neu">Server hinzufügen</a></div>
   {% if servers %}
   <table class="zg" style="margin-top:8px">

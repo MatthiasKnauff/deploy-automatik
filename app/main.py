@@ -953,6 +953,14 @@ app.register_blueprint(_zugaenge_bp)
 from . import sicherung as _sicherung  # noqa: E402
 from .sicherung_routen import bp as _sicherung_bp  # noqa: E402
 app.register_blueprint(_sicherung_bp)
+from . import baum as _baum  # noqa: E402
+app.register_blueprint(_baum.bp)
+
+
+@app.context_processor
+def _menue():
+    """Menü links: Hardware → Server → Instanzen, Apps & Büros, Konten – nur aus der Datenbank."""
+    return {"MENUE": _baum.menue() if session.get("ok") else None}
 @app.template_filter("datum")
 def _datum(ts):
     return time.strftime("%d.%m.%Y %H:%M", time.localtime(ts)) if ts else ""

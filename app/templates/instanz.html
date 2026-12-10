@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name }} {{ umg }} – Deploy-Automatik{% endblock %}
+{% block content %}
+<div class="krumen">{% if srv %}<a href="/host/{{ srv.id }}">{{ srv.name }}</a> › {% endif %}<b>{{ p.name }} · {{ umg }}</b></div>
+<div class="row"><h1 style="margin:0">{{ p.name }} <span class="small muted">{{ umg }}</span></h1><span class="spacer"></span>
+  {% for x in andere %}<a class="btn secondary" href="/instanz/{{ p.id }}/{{ x }}">↔ {{ UMG[x] }}</a>{% endfor %}
+  <a class="btn" href="/projekt/{{ p.id }}">Projekt: Repository, Pipeline, Freigabe</a></div>
+
+<div class="panel" style="margin-top:14px">
+  <h2>Zugänge</h2>
+  <table class="zug">
+    <tr><td style="width:170px">App</td><td>{% if e.domain %}<a href="https://{{ e.domain }}" target="_blank" rel="noopener">https://{{ e.domain }} ↗</a>{% elif srv %}<a href="http://{{ srv.host }}:{{ e.host_port }}" target="_blank" rel="noopener">http://{{ srv.host }}:{{ e.host_port }} ↗</a>{% endif %}</td>
+      <td style="width:320px">{% if std %}{{ std_name }} · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="std">anzeigen</button>
+        {% elif start %}admin · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="start:{{ p.id }}">Startkennwort</button>
+        {% else %}<span class="small muted">Kennwort nicht in der Automatik</span>{% endif %}
+        <div><a class="small" href="/projekt/{{ p.id }}/zugang">Zugang setzen …</a></div></td></tr>
+    {% if srv and d.get(w ~ '_stack_id') %}<tr><td>Portainer-Stack</td><td><a href="{{ srv.url }}/#!/{{ srv.endpoint_id }}/docker/stacks/{{ e.stack_name or (p.slug ~ '-' ~ w) }}?id={{ d.get(w ~ '_stack_id') }}&amp;type=2&amp;regular=true" target="_blank" rel="noopener">{{ e.stack_name or (p.slug ~ '-' ~ w) }} ↗</a> <span class="small muted">auf {{ srv.name }}, Port {{ e.host_port }}</span></td><td></td></tr>{% endif %}
+    {% if px and d.get(w ~ '_proxy_id') %}<tr><td>Proxy-Host</td><td><a href="{{ px.url }}/nginx/proxy" target="_blank" rel="noopener">{{ e.domain }} ↗</a> <span class="small muted">· {{ px.name }}</span></td>
+      <td>{{ px.email }} · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="npm:{{ px.id }}">anzeigen</button></td></tr>{% endif %}
+    {% if d.repo_url %}<tr><td>Repository</td><td><a href="{{ d.repo_url }}" target="_blank" rel="noopener">{{ d.repo_url }} ↗</a></td><td></td></tr>{% endif %}
+  </table>
+  <p class="hint">Jedes Anzeigen eines Kennworts wird protokolliert.</p>
+</div>
+
+<div class="panel">
+  <h2>Protokoll <span class="small muted">(Projekt, zuletzt)</span></h2>
+  <pre class="small" style="white-space:pre-wrap;margin:0">{% for l in log %}{{ l.ts|datum }}  {{ l.text }}
+{% endfor %}</pre>
+</div>
+{% endblock %}

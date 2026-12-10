@@ -164,3 +164,28 @@ button.klein, .btn.klein { padding: 3px 10px; font-size: 13px; }
 .kd-tabelle tr.kd-vor td { color: #8a8a84; }
 .kd-tabelle tr.kd-monat td { border-top: 1px solid #e2e2dc; }
 .gruen { color: #2e7d32; }
+/* Menü links (1.24): Hardware → Server → Instanzen, Apps & Büros, Konten */
+body.mit-menue header .inner { max-width: none; }
+.schale { display: flex; align-items: flex-start; }
+.schale main { flex: 1; min-width: 0; margin: 24px auto 64px; }
+.menue { width: 290px; flex: none; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; background: var(--panel);
+  border-right: 1px solid var(--line); padding: 10px 8px 40px; font-size: 13.5px; align-self: stretch; }
+.menue .mg { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 14px 8px 4px; }
+.menue .mn { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.menue .mn a { color: inherit; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.menue .mn:hover { background: var(--accent-2); text-decoration: none; }
+.menue .mn.on { background: var(--accent-2); font-weight: 600; }
+.menue .mn .k { color: var(--muted); font-size: 11px; margin-left: auto; font-weight: 400; flex: none; }
+.menue .mn.klein { color: var(--accent); font-size: 12.5px; display: inline-flex; }
+.menue .l2 { padding-left: 22px; } .menue .l3 { padding-left: 40px; }
+.menue details > summary { list-style: none; }
+.menue details > summary::-webkit-details-marker { display: none; }
+.menue details > summary::before { content: "▸"; color: var(--muted); font-size: 10px; width: 10px; flex: none; }
+.menue details[open] > summary::before { content: "▾"; }
+.menue .dot { width: 8px; height: 8px; margin: 0; flex: none; }
+.pw { font-family: ui-monospace, monospace; letter-spacing: 1px; }
+.pw-offen { letter-spacing: 0; user-select: all; }
+table.zug td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 14px; }
+table.zug { width: 100%; border-collapse: collapse; }
+.krumen { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+@media (max-width: 900px) { .schale { display: block; } .menue { width: auto; position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); } }

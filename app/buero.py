@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 
-from . import azure_guthaben, cloud, db, runner
+from . import azure_guthaben, cloud, db, proxmox, runner
 from . import kosten as kostenrechnung
 from . import melden
 from .clients import ApiError, GitHub, Portainer, ProxyManager, interval_of
@@ -452,6 +452,7 @@ def waechter(intervall=60):
                 if n % max(1, 3600 // intervall) == 0:
                     _zugaenge_pruefen()
                     azure_guthaben.waechter_schritt()
+                    proxmox.alle_einlesen()
                 if n % max(1, 300 // intervall) == 0:
                     firewall_nachziehen()
                 n += 1

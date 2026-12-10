@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ s.name or 'Neuer Standort' }} – Deploy-Automatik{% endblock %}
+{% block content %}
+<div class="krumen">Hardware &amp; Cloud › <b>{{ s.name or 'Neuer Standort' }}</b></div>
+<h1>{{ s.name or 'Neuer Standort' }} <span class="small muted">Proxmox</span></h1>
+
+{% if s.id %}
+<div class="panel">
+  <div class="row"><h2 style="margin:0">Zugänge</h2><span class="spacer"></span>
+    <form method="post" action="/standort/{{ s.id }}/einlesen"><button class="secondary">Neu einlesen</button></form></div>
+  <table class="zug" style="margin-top:8px">
+    <tr><td style="width:170px">Proxmox</td><td>{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }} ↗</a>{% else %}<span class="muted">keine Adresse</span>{% endif %}</td>
+      <td style="width:300px" class="small">{% if s.token_id %}API-Token <code>{{ s.token_id }}</code> hinterlegt{% else %}<span class="muted">kein Token – unten eintragen</span>{% endif %}</td></tr>
+  </table>
+  <div class="small {{ 'rot' if s.fehler else 'muted' }}" style="margin-top:8px">
+    {% if s.fehler %}Zuletzt nicht gelesen: {{ s.fehler }}{% elif s.stand %}Eingelesen {{ s.stand|int|datum }} – {{ s.gaeste|length }} Gäste; liest stündlich von selbst nach.{% endif %}</div>
+</div>
+
+<div class="panel">
+  <h2>Gäste (LXC und VMs)</h2>
+  {% if s.gaeste %}
+  <table class="zug">
+    <tr class="small muted"><td style="width:70px">Nr.</td><td>Name</td><td style="width:60px">Art</td><td style="width:150px">Adresse</td><td style="width:80px">Status</td><td>Docker-Server hier</td></tr>
+    {% for g in s.gaeste %}{% set srv = server|selectattr('vmid', 'equalto', g.vmid)|first %}
+    <tr><td>{{ g.vmid }}</td><td><a href="{{ s.url }}/#v1:0:={{ 'lxc' if g.typ == 'LXC' else 'qemu' }}%2F{{ g.vmid }}" target="_blank" rel="noopener">{{ g.name }} ↗</a></td><td class="small">{{ g.typ }}</td>
+      <td class="small">{{ g.ips|join(', ') or '–' }}</td><td class="small"><span class="dot {{ 'gruen' if g.status == 'running' else 'grau' }}"></span>{{ 'läuft' if g.status == 'running' else g.status }}</td>
+      <td>{% if srv %}<a href="/host/{{ srv.id }}">{{ srv.name }}</a> <span class="small muted">· {{ (inst.get(srv.id) or [])|length }} Instanzen</span>{% else %}<span class="small muted">–</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted small">Noch nichts eingelesen.</p>{% endif %}
+  {% if frei %}
+  <form method="post" action="/standort/{{ s.id }}/zuordnen" class="row" style="margin-top:12px">
+    <span class="small">Docker-Server von Hand zuordnen:</span>
+    <select name="server" style="width:220px">{% for x in frei %}<option value="{{ x.id }}">{{ x.name }} ({{ x.host }})</option>{% endfor %}</select>
+    <input name="vmid" placeholder="Nr. des Gasts" style="width:130px"><button class="secondary">Zuordnen</button>
+  </form>
+  <p class="hint">Normalerweise ordnet die Automatik über die Adresse zu – von Hand nur, wenn der Server eine andere Adresse hat als in Proxmox.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<form class="panel" method="post">
+  <h2>{{ 'Standort bearbeiten' if s.id else 'Standort anlegen' }}</h2>
+  <label>Name – wie der Standort (z. B. Knauff, GK3)</label>
+  <input name="name" value="{{ f.name or s.name or '' }}" required>
+  <label>Proxmox-Adresse</label>
+  <input name="url" value="{{ f.url or s.url or '' }}" placeholder="https://192.168.131.13:8006">
+  <label>API-Token-ID</label>
+  <input name="token_id" value="{{ f.token_id or s.token_id or '' }}" placeholder="deploy@pve!automatik">
+  <label>Geheimnis des Tokens {% if s.token_id %}<span class="muted">(leer lassen = bisheriges behalten)</span>{% endif %}</label>
+  <input name="token_secret" type="password" autocomplete="new-password">
+  <label class="check"><input type="checkbox" name="verify_tls" value="1" {{ 'checked' if s.verify_tls }}> Zertifikat prüfen (aus bei Proxmox mit eigenem Zertifikat)</label>
+  <div class="hint">So entsteht das Token: Proxmox → Rechenzentrum → Berechtigungen → <b>API-Tokens</b> → Hinzufügen (Benutzer z. B. root@pam, Token-ID „automatik“, „Privilegtrennung“ an). Dann unter Berechtigungen → Hinzufügen → API-Token-Berechtigung: Pfad <code>/</code>, Rolle <b>PVEAuditor</b> – die Automatik darf damit nur lesen.</div>
+  <div class="row" style="margin-top:14px"><a class="btn secondary" href="{{ '/standort/' ~ s.id if s.id else '/' }}">Abbrechen</a><span class="spacer"></span><button>Speichern</button></div>
+</form>
+
+{% if s.id %}
+<form class="panel row" method="post" action="/standort/{{ s.id }}/loeschen">
+  <span class="small">Standort entfernen (Server und Apps bleiben):</span>
+  <input name="bestaetigung" placeholder="„{{ s.name }}“ eintippen" style="max-width:220px"><button class="danger">Entfernen</button>
+</form>
+{% endif %}
+{% endblock %}

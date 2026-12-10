@@ -7,18 +7,18 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{{ 'mit-menue' if session.ok }}">
 {% if session.ok %}
 <header><div class="inner">
   <a class="brand" href="/">Deploy-Automatik<span>v{{ APP_VERSION }}</span></a>
   <nav class="row">
-    <a href="/" class="{{ 'active' if request.path == '/' }}">Projekte</a>
     <a href="/neu" class="{{ 'active' if request.path == '/neu' }}">Neues Projekt</a>
-    <a href="/zugaenge" class="{{ 'active' if request.path.startswith('/zugaenge') or request.path.startswith('/server/') or request.path.startswith('/proxy') }}">Zugänge</a>
     <a href="/einstellungen" class="{{ 'active' if request.path.startswith('/einstellungen') }}">Einstellungen</a>
     <a href="/abmelden">Abmelden</a>
   </nav>
 </div></header>
+<div class="schale">
+{% include "_menue.html" %}
 {% endif %}
 <main>
 {% with msgs = get_flashed_messages(with_categories=true) %}
@@ -26,5 +26,26 @@
 {% endwith %}
 {% block content %}{% endblock %}
 </main>
+{% if session.ok %}
+</div>
+<script>
+// Kennwort auf Klick (protokolliert) – <button data-zeige="npm:3">anzeigen</button>, Ergebnis ersetzt die Punkte davor
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-zeige]');
+  if (!b) return;
+  const r = await (await fetch('/anzeigen', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ was: b.dataset.zeige }) })).json();
+  const ziel = b.previousElementSibling;
+  if (r.ok && ziel) { ziel.textContent = r.wert; ziel.classList.add('pw-offen'); b.remove(); } else if (ziel) ziel.textContent = r.text;
+});
+// Menü: auf-/zugeklappte Knoten merken (nur in diesem Browser)
+(() => {
+  let zu = {}; try { zu = JSON.parse(localStorage.getItem('da.menue.zu') || '{}'); } catch (e) {}
+  document.querySelectorAll('.menue details[data-k]').forEach(d => {
+    if (!d.hasAttribute('data-hier') && zu[d.dataset.k] !== undefined) d.open = !zu[d.dataset.k];
+    d.addEventListener('toggle', () => { zu[d.dataset.k] = !d.open; try { localStorage.setItem('da.menue.zu', JSON.stringify(zu)); } catch (e) {} });
+  });
+})();
+</script>
+{% endif %}
 </body>
 </html>

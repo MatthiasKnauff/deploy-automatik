@@ -144,8 +144,9 @@
 {% endif %}
 {% if geheim.portainer_pw %}
 <details class="panel"><summary>Zugänge (nur für den Notfall)</summary>
-  <p class="small">Portainer: Benutzer <code>admin</code>, Kennwort <code>{{ geheim.portainer_pw }}</code><br>
-  Proxy Manager: <code>{{ geheim.npm_email }}</code>, Kennwort <code>{{ geheim.npm_pw }}</code></p></details>
+  <p class="small">Portainer: Benutzer <code>admin</code>, Kennwort <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="srv:{{ p.id }}:portainer">anzeigen</button><br>
+  Proxy Manager: <code>{{ geheim.npm_email }}</code>, Kennwort <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="srv:{{ p.id }}:npm">anzeigen</button>
+  <br><span class="muted">Jedes Anzeigen wird protokolliert.</span></p></details>
 {% endif %}
 <script>
 const entries = {{ log | tojson }};

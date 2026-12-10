@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ srv.name }} – Deploy-Automatik{% endblock %}
+{% block content %}
+<div class="krumen">Hardware &amp; Cloud › {% if s %}<a href="/standort/{{ s.id }}">{{ s.name }}</a>{% elif cp %}{{ cp.data.anbieter }}{% else %}Weitere Server{% endif %} › <b>{{ srv.name }}</b></div>
+<div class="row"><h1 style="margin:0">{{ srv.name }}</h1>
+  <span class="small muted">{% if gast %}{{ gast.typ }} {{ gast.vmid }} auf {{ s.name }} · {% endif %}{{ srv.host }}</span>
+  <span class="spacer"></span>
+  {% if cp %}<a class="btn secondary" href="/projekt/{{ cp.id }}">Cloud-Server: Kosten, Sicherung …</a>{% endif %}
+  <a class="btn secondary" href="/sicherung/{{ srv.id }}">Sicherung</a>
+  <a class="btn secondary" href="/server/{{ srv.id }}">Bearbeiten</a></div>
+
+<div class="panel" style="margin-top:14px">
+  <h2>Zugänge</h2>
+  <table class="zug">
+    <tr><td style="width:170px">Portainer</td><td><a href="{{ srv.url }}" target="_blank" rel="noopener">{{ srv.url }} ↗</a> <span class="small muted">· API-Schlüssel hinterlegt</span></td>
+      <td style="width:320px">{% if geheim.portainer_pw %}admin · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="srv:{{ cp.id }}:portainer">anzeigen</button>{% else %}<span class="small muted">Kennwort nicht in der Automatik</span>{% endif %}</td></tr>
+    {% if px %}<tr><td>Proxy Manager</td><td><a href="{{ px.url }}" target="_blank" rel="noopener">{{ px.url }} ↗</a> <span class="small muted">· {{ px.name }}</span></td>
+      <td>{{ px.email }} · <span class="pw">••••••••</span> <button type="button" class="secondary klein" data-zeige="npm:{{ px.id }}">anzeigen</button></td></tr>{% endif %}
+    {% if s and s.url %}<tr><td>Proxmox (darüber)</td><td><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }} ↗</a>{% if gast %} <span class="small muted">· {{ gast.typ }} {{ gast.vmid }} „{{ gast.name }}“ – Konsole dort</span>{% endif %}</td><td class="small muted">nur Link</td></tr>{% endif %}
+    {% if srv.public %}<tr><td>Öffentliche Adresse</td><td>{{ srv.public }}</td><td></td></tr>{% endif %}
+  </table>
+  <p class="hint">Jedes Anzeigen eines Kennworts wird protokolliert.</p>
+</div>
+
+<div class="panel">
+  <h2>Instanzen auf {{ srv.name }}</h2>
+  {% if inst %}
+  <table class="zug">
+    <tr class="small muted"><td>App</td><td style="width:110px">Umgebung</td><td style="width:70px">Port</td><td>Adresse</td></tr>
+    {% for i in inst %}<tr><td><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span><a href="/instanz/{{ i.pid }}/{{ i.w }}">{{ i.name }}</a></td><td class="small">{{ i.umg }}</td><td>{{ i.port }}</td>
+      <td>{% if i.domain %}<a href="https://{{ i.domain }}" target="_blank" rel="noopener">{{ i.domain }} ↗</a>{% else %}<a href="http://{{ srv.host }}:{{ i.port }}" target="_blank" rel="noopener">{{ srv.host }}:{{ i.port }} ↗</a>{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p class="muted small">Auf diesem Server läuft noch nichts aus der Automatik.</p>{% endif %}
+</div>
+{% endblock %}

@@ -51,6 +51,17 @@ CREATE TABLE IF NOT EXISTS steps (
     updated REAL,
     PRIMARY KEY (project_id, key)
 );
+CREATE TABLE IF NOT EXISTS standorte (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    token_id TEXT NOT NULL DEFAULT '',
+    token_secret TEXT NOT NULL DEFAULT '',
+    verify_tls INTEGER NOT NULL DEFAULT 0,
+    gaeste TEXT NOT NULL DEFAULT '[]',
+    stand REAL,
+    fehler TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id INTEGER NOT NULL,
@@ -82,6 +93,12 @@ def init():
         # ab 1.14: öffentliche Adresse des Servers (Ziel der DNS-Einträge)
         if "public" not in [r["name"] for r in c.execute("PRAGMA table_info(servers)")]:
             c.execute("ALTER TABLE servers ADD COLUMN public TEXT NOT NULL DEFAULT ''")
+        # ab 1.24: Standort (Proxmox) und Gast-Nummer je Docker-Server – Menü Hardware → Server → Instanzen
+        spalten = [r["name"] for r in c.execute("PRAGMA table_info(servers)")]
+        if "standort_id" not in spalten:
+            c.execute("ALTER TABLE servers ADD COLUMN standort_id INTEGER")
+        if "vmid" not in spalten:
+            c.execute("ALTER TABLE servers ADD COLUMN vmid TEXT NOT NULL DEFAULT ''")
         # bisherigen einzelnen Proxy Manager (Einstellungen) als ersten Eintrag übernehmen
         if not c.execute("SELECT 1 FROM proxies LIMIT 1").fetchone():
             old = {r["key"]: r["value"] for r in c.execute(
@@ -226,6 +243,57 @@ def delete_proxy(pid):
     with connect() as c:
         c.execute("DELETE FROM proxies WHERE id=?", (pid,))
         c.execute("UPDATE servers SET npm_id=NULL WHERE npm_id=?", (pid,))
+
+
+def server_standort(sid, standort_id, vmid=""):
+    with connect() as c:
+        c.execute("UPDATE servers SET standort_id=?, vmid=? WHERE id=?", (standort_id, vmid or "", sid))
+
+
+# --------------------------------------------------------- Standorte (Proxmox)
+def standorte():
+    with connect() as c:
+        return [_standort(r) for r in c.execute("SELECT * FROM standorte ORDER BY name")]
+
+
+def standort(sid):
+    with connect() as c:
+        r = c.execute("SELECT * FROM standorte WHERE id=?", (sid,)).fetchone()
+    return _standort(r) if r else None
+
+
+def _standort(r):
+    d = dict(r)
+    d["token_secret"] = decrypt(d["token_secret"])
+    d["verify_tls"] = bool(d["verify_tls"])
+    d["gaeste"] = json.loads(d["gaeste"] or "[]")
+    return d
+
+
+def save_standort(sid, name, url, token_id, token_secret, verify_tls):
+    """Leeres Geheimnis beim Ändern = bisheriges behalten."""
+    with connect() as c:
+        if sid:
+            c.execute("UPDATE standorte SET name=?,url=?,token_id=?,verify_tls=? WHERE id=?", (name, url, token_id, int(verify_tls), sid))
+            if token_secret:
+                c.execute("UPDATE standorte SET token_secret=? WHERE id=?", (encrypt(token_secret), sid))
+            return sid
+        return c.execute("INSERT INTO standorte(name,url,token_id,token_secret,verify_tls) VALUES(?,?,?,?,?)",
+                         (name, url, token_id, encrypt(token_secret), int(verify_tls))).lastrowid
+
+
+def standort_gaeste(sid, gaeste, fehler=""):
+    with connect() as c:
+        if fehler:
+            c.execute("UPDATE standorte SET fehler=? WHERE id=?", (fehler, sid))
+        else:
+            c.execute("UPDATE standorte SET gaeste=?, stand=?, fehler='' WHERE id=?", (json.dumps(gaeste), time.time(), sid))
+
+
+def delete_standort(sid):
+    with connect() as c:
+        c.execute("DELETE FROM standorte WHERE id=?", (sid,))
+        c.execute("UPDATE servers SET standort_id=NULL, vmid='' WHERE standort_id=?", (sid,))
 
 
 def delete_server(sid):
