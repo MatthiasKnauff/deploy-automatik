@@ -389,11 +389,11 @@ def project_edit(pid):
     envs = [w for w in ("test", "prod") if d.get(w)]
     if request.method == "POST":
         f = request.form
+        hosts = _proxy_hosts()[0] if any(d[w].get("adopted") for w in envs) else []
         if runner.is_running(pid):
             flash("Die Einrichtung läuft gerade – bitte kurz warten.", "fehler")
             return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f, std=runner.std_user(), hosts=hosts)
         errors, changes, new = [], {}, {}
-        hosts = _proxy_hosts()[0] if any(d[w].get("adopted") for w in envs) else []
         link = {}
         keys_before = set().union(*[set(d[w].get("env") or {}) for w in envs])
         for w in envs:
@@ -547,19 +547,33 @@ def _hostnamen(srv):
     return {(srv.get("host") or "").lower(), (srv.get("name") or "").lower()} - {""}
 
 
-def _proxy_hosts():
-    """Alle Proxy-Hosts aller eingetragenen Proxy Manager – zum Zuordnen bei übernommenen Apps."""
+def _proxy_hosts(warten=10):
+    """Alle Proxy-Hosts aller eingetragenen Proxy Manager – zum Zuordnen bei übernommenen Apps. Alle gleichzeitig und höchstens
+    `warten` Sekunden: ein Proxy Manager, der nicht antwortet (z. B. Cloud-Server mit Firewall), hielt die Seite
+    „Einstellungen bearbeiten“ sonst je Server eine halbe Minute und länger auf (10.12.2026)."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    def holen(px):
+        return [{"key": f"{px['id']}:{h['id']}", "npm_id": px["id"], "npm_name": px["name"], "id": h["id"],
+                 "domain": h["domain_names"][0], "ziel_host": str(h.get("forward_host") or ""),
+                 "ziel_port": int(h.get("forward_port") or 0)}
+                for h in ProxyManager(px["url"], px["email"], px["password"])._req("GET", "/api/nginx/proxy-hosts").json()
+                if h.get("domain_names")]
+    pxs = db.proxies()
     out, fehler = [], []
-    for px in db.proxies():
+    if not pxs:
+        return out, fehler
+    pool = ThreadPoolExecutor(max_workers=len(pxs))
+    auftraege = {pool.submit(holen, px): px for px in pxs}
+    fertig, offen = wait(auftraege, timeout=warten)
+    pool.shutdown(wait=False, cancel_futures=True)
+    for a in fertig:
         try:
-            for h in ProxyManager(px["url"], px["email"], px["password"])._req("GET", "/api/nginx/proxy-hosts").json():
-                if not h.get("domain_names"):
-                    continue
-                out.append({"key": f"{px['id']}:{h['id']}", "npm_id": px["id"], "npm_name": px["name"], "id": h["id"],
-                            "domain": h["domain_names"][0], "ziel_host": str(h.get("forward_host") or ""),
-                            "ziel_port": int(h.get("forward_port") or 0)})
+            out += a.result()
         except Exception as ex:  # noqa: BLE001
-            fehler.append(f"{px['name']}: {ex}")
+            fehler.append(f"{auftraege[a]['name']}: {ex}")
+    for a in offen:
+        fehler.append(f"{auftraege[a]['name']}: antwortet nicht ({warten} s) – seine Proxy-Hosts fehlen in der Auswahl")
     return sorted(out, key=lambda h: h["domain"]), fehler
 
 
