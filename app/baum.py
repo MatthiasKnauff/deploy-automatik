@@ -7,7 +7,9 @@ import time
 
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 
-from . import buero, cloud, db, proxmox, runner
+import datetime as dt
+
+from . import azure_guthaben, buero, cloud, db, kosten, proxmox, runner
 from .clients import ApiError
 from .main import login_required
 
@@ -38,6 +40,19 @@ def instanzen():
     for lst in out.values():
         lst.sort(key=lambda i: (i["name"].lower(), i["w"]))
     return out
+
+
+def _monat_bisher(d):
+    """Kosten des Cloud-Servers im laufenden Monat (bisher, ohne Vorschau) – nur aus den gespeicherten Daten gerechnet."""
+    heute = dt.date.today()
+    return sum(x["betrag"] for x in kosten.verlauf(d) if not x["vorschau"] and (x["tag"].year, x["tag"].month) == (heute.year, heute.month))
+
+
+def _eur(x):
+    return f"{x:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+MONATE = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.", "Dez."]
 
 
 def _zeile(rid, eltern, ebene, name, href="", art="", ort="", dot="", typ="", **x):
@@ -84,13 +99,20 @@ def menue(pfad=""):
     anbieter = {}
     for p in cloud_p:
         anbieter.setdefault(p["data"].get("anbieter", "?"), []).append(p)
+    mon = MONATE[dt.date.today().month - 1]
     for k, lst in anbieter.items():
         name = cloud.ANBIETER.get(k, (None, k))[1]
-        hw.append(_zeile(f"cl:{k}", "", 0, name, "", art="Cloud", ort=f"{len(lst)} Server", typ="standort"))
+        je = {p["id"]: _monat_bisher(p["data"]) for p in lst}
+        hw.append(_zeile(f"cl:{k}", "", 0, name, "", art="",
+                         ort=f"{len(lst)} Server · {mon} bisher {_eur(sum(je.values()))}", typ="standort"))
+        gh = azure_guthaben.stand() if k == "azure" else {}
+        gh_txt = {"gedeckt": "Guthaben ok", "knapp": "Guthaben knapp", "aufgebraucht": "Guthaben aufgebraucht",
+                  "keins": "kein Guthaben"}.get(gh.get("status"), "")
         for p in lst:
             d = p["data"]
             sid = d.get("server_id")
-            hw.append(_zeile(f"cs:{p['id']}", f"cl:{k}", 1, p["name"], f"/projekt/{p['id']}", art=d.get("typ", ""), ort=d.get("ip", ""),
+            unter = " · ".join(t for t in ((d.get("typ") or "").removeprefix("Standard_"), d.get("ip", ""), f"{mon} {_eur(je[p['id']])}", gh_txt) if t)
+            hw.append(_zeile(f"cs:{p['id']}", f"cl:{k}", 1, p["name"], f"/projekt/{p['id']}", art=d.get("typ", ""), ort=d.get("ip", ""), unter=unter,
                              dot="grau" if (d.get("angehalten") or d.get("pausiert")) else "gruen", typ="server", kachel="cloud"))
             if sid:
                 instanz_zeilen(f"cs:{p['id']}", sid, 2)
@@ -127,6 +149,12 @@ def menue(pfad=""):
                 st, sv = wo.get(e["server_id"], ("?", "?"))
                 apps.append(_zeile(f"ai:{p['id']}:{w}", f"ap:{p['id']}", 2, f"{st} › {sv}" if st else sv, f"/instanz/{p['id']}/{w}", art=UMG[w],
                                    ort=f":{e.get('host_port')}", typ="instanz", umg=w, unter=e.get("kommentar") or ""))
+    leer = [z for z in hw if z["typ"] == "server" and not any(y["eltern"] == z["id"] for y in hw)]
+    if leer:
+        apps.append(_zeile("gr:-leer", "", 0, "Server ohne App", "", ort=f"{len(leer)} Server", typ="gruppe"))
+        for z in leer:
+            ort = next((y["name"] for y in hw if y["id"] == z["eltern"]), "")
+            apps.append({**z, "id": "l" + z["id"], "eltern": "gr:-leer", "srv": None, "unter": " · ".join(t for t in (ort, z.get("unter")) if t)})
     # offen: die Vorfahren der aktuellen Seite (der Rest wie zuletzt im Browser)
     alle = {z["id"]: z for z in hw + apps}
     hier = {z["id"] for z in hw + apps if z["href"] and z["href"] == pfad}

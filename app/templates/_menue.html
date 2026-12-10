@@ -1,5 +1,5 @@
 {# Menü links im Stil der Navigation des Bauportals (z. B. Ausschreibung): Gruppenbalken · Einträge mit Symbolkachel ·
-   darunter eingerückt die Instanzen. Gruppen: je Standort/Cloud (Server › Instanzen), je Ordner (App › Instanzen mit Kette), Konten. #}
+   darunter eingerückt die Instanzen. Ein Baum mit Umschalter „nach Ort“ (Standort › Server › Instanz) · „nach App“ (Ordner › App › Instanz, am Ende „Server ohne App“), dann Konten. #}
 {% macro eintrag(z) %}
 <div class="nv-e e{{ z.ebene }} t-{{ z.typ }} {{ 'hier' if z.hier }}" data-id="{{ z.id }}" data-eltern="{{ z.eltern }}"
      {% if z.srv %}draggable="true" data-srv="{{ z.srv }}" title="Auf einen anderen Standort ziehen"{% endif %}>
@@ -25,17 +25,21 @@
 {% endmacro %}
 <aside class="menue" id="menue"><div class="menue-griff" title="Breite ziehen – Doppelklick: zurück"></div>
  <div class="nv-karte">
+  <div class="nv-um" role="tablist"><button type="button" data-sort="ort">nach Ort</button><button type="button" data-sort="app">nach App</button></div>
+  <script>try { document.getElementById('menue').dataset.sort = localStorage.getItem('da.menue.sort') || 'ort'; } catch (e) { document.getElementById('menue').dataset.sort = 'ort'; }</script>
   <div class="nv-e e1 {{ 'hier' if request.path == '/' }}"><a class="nv-a" href="/"><span class="nv-k k-start"></span>
     <span class="nv-t"><span class="nv-n">Übersicht</span><span class="nv-u">Kosten · Störungen · Freigaben</span></span></a></div>
-  <div class="nv-titel">Hardware & Cloud</div>
+  <div class="nv-sicht s-ort">
   {{ gruppen(MENUE.hw) }}
   <div class="nv-plus"><a href="/standort/neu">＋ Standort (Proxmox)</a><a href="/server-vorbereiten">＋ Server vorbereiten</a></div>
-  <div class="nv-titel">Apps & Büros</div>
+  </div>
+  <div class="nv-sicht s-app">
   {{ gruppen(MENUE.apps) }}
   <div class="nv-plus"><a href="/neu">＋ Neues Projekt</a><a href="/buero/neu">＋ Neues Büro</a></div>
+  </div>
   <div class="nv-g"><div class="nv-gb"><span class="nv-gn">Konten</span></div></div>
   {% for a, t, u in [('cloud', 'Cloud & DNS', 'Hetzner, DigitalOcean, Cloudflare'), ('azure', 'Microsoft Azure', 'Anmeldung, Guthaben'), ('github_token', 'GitHub', 'Token'), ('gdrive', 'Google Drive', 'Sicherung'), ('mail', 'Mailserver', 'Meldungen'), ('server', 'Docker-Server & Proxy', 'Portainer, Proxy Manager')] %}
-  <div class="nv-e e1" data-eltern="konten"><a class="nv-a" href="/zugaenge#{{ a }}"><span class="nv-k kk kk-{{ a }}"></span>
+  <div class="nv-e e1"><a class="nv-a" href="/zugaenge#{{ a }}"><span class="nv-k kk kk-{{ a }}"></span>
     <span class="nv-t"><span class="nv-n">{{ t }}</span><span class="nv-u">{{ u }}</span></span></a></div>
   {% endfor %}
  </div>

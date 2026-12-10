@@ -258,3 +258,10 @@ input.appkom { width: 340px; max-width: 100%; color: var(--muted); }
 .zw { font-size: 12px; color: var(--muted); line-height: 1.35; margin: 2px 0 4px; font-weight: 400; }
 tr.komz td { padding-top: 0 !important; border-bottom: 1px solid var(--line); }
 tr:has(+ tr.komz) td { border-bottom: 0; }
+/* Ein Baum, zwei Sortierungen (1.24.4): Umschalter oben, gemerkt je Browser */
+.nv-um { display: flex; background: #eef0f4; border-radius: 8px; padding: 3px; gap: 3px; margin: 2px 0 10px; }
+.nv-um button { flex: 1; background: none; border: 0; color: var(--muted); font-size: 13px; font-weight: 500; padding: 4px 0; border-radius: 6px; }
+.menue[data-sort="ort"] .nv-um [data-sort="ort"], .menue[data-sort="app"] .nv-um [data-sort="app"] { background: #fff; color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.menue[data-sort="ort"] .s-app, .menue[data-sort="app"] .s-ort { display: none; }
+.nv-gn { flex: none; max-width: 60%; }
+.nv-gk { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

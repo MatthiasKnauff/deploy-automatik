@@ -63,6 +63,9 @@ document.addEventListener('click', async (ev) => {
 (() => {
   const m = document.getElementById('menue');
   if (!m) return;
+  m.querySelectorAll('[data-sort]').forEach(b => b.addEventListener('click', () => {
+    m.dataset.sort = b.dataset.sort; try { localStorage.setItem('da.menue.sort', b.dataset.sort); } catch (e) {}
+  }));
   try { const y = +sessionStorage.getItem('da.menue.y'); if (y) m.scrollTop = y; } catch (e) {}
   addEventListener('pagehide', () => { try { sessionStorage.setItem('da.menue.y', m.scrollTop); } catch (e) {} });
   // Breite ziehen, gemerkt; Doppelklick = Vorgabe
