@@ -75,8 +75,9 @@
     <strong>Guthaben (z. B. Non-Profit):</strong>
     {% if az.gh %}{{ az.gh.text }}.
       <div class="small muted">{% if az.gh.monat is not none %}Verbrauch dieser Monat laut Azure: {{ '%.2f'|format(az.gh.monat) }} {{ az.gh.waehrung or '€' }} · {% endif %}Tagesverbrauch der Server hier etwa {{ '%.2f'|format(az.gh.satz or 0) }} {{ az.gh.waehrung or '€' }} (netto)
-        {% for x in az.gh.posten %}<br>{{ x.quelle or 'Guthaben' }}: noch {{ '%.2f'|format(x.rest) }} von {{ '%.2f'|format(x.start) }} {{ x.waehrung }}{% if x.ablauf %}, gültig bis {{ x.ablauf }}{% endif %}{% endfor %}
+        {% for x in az.gh.posten %}<br>{{ x.quelle or 'Guthaben' }}{% if x.profil_name %} (Abrechnungsprofil „{{ x.profil_name }}“){% endif %}: noch {{ '%.2f'|format(x.rest) }} von {{ '%.2f'|format(x.start) }} {{ x.waehrung }}{% if x.ablauf %}, gültig bis {{ x.ablauf }}{% endif %}{% endfor %}
         {% if az.gh.hinweis %}<br>{{ az.gh.hinweis }}{% endif %}
+        {% for o in az.gh.abos_ohne or [] %}<br><strong class="rot">Abonnement „{{ o.abo }}“ nutzt dieses Guthaben nicht</strong> – dort läuft {{ o.server|join(', ') }} und wird nach Verbrauch abgerechnet. Abhilfe: Nonprofit-Support bitten, das Guthaben dort anzurechnen, oder den Server in ein Abonnement unter dem Abrechnungsprofil umziehen.{% endfor %}
         <br>geprüft {{ az.gh.ts | int | datum }} – von selbst alle 6 Stunden; wird es knapp, kommt eine Mail.</div>
     {% else %}noch nicht geprüft.{% endif %}
     <form method="post" action="/zugaenge/azure/guthaben" style="display:inline"><button class="secondary klein">Jetzt prüfen</button></form>

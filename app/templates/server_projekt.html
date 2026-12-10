@@ -36,7 +36,9 @@
     <div class="muted small">{{ d.typ }} · {{ d.ort }} · {{ '%.4f'|format(d.stunde) }} € je Stunde, höchstens {{ '%.2f'|format(d.monat) }} € im Monat{% if d.anbieter == 'hetzner' %} · dazu IPv4 (höchstens 0,60 € im Monat){% elif d.anbieter == 'azure' %} · dazu Festplatte und feste IPv4 (ca. 15,40 € im Monat, auch angehalten){% endif %}</div>
   </div>
   {% if d.anbieter == 'azure' and azure_gh %}
-  <div class="small {{ 'rot' if azure_gh.status in ('knapp', 'aufgebraucht', 'keins') }}" style="margin-top:6px">Azure-Guthaben: {{ azure_gh.text }}
+  {% set ns = namespace(ohne='') %}{% for o in azure_gh.abos_ohne or [] %}{% if p.name in o.server %}{% set ns.ohne = o.abo %}{% endif %}{% endfor %}
+  <div class="small {{ 'rot' if azure_gh.status in ('knapp', 'aufgebraucht', 'keins') or ns.ohne }}" style="margin-top:6px">Azure-Guthaben: {{ azure_gh.text }}
+    {% if ns.ohne %} – <strong>dieser Server läuft im Abonnement „{{ ns.ohne }}“, das das Guthaben nicht nutzt</strong>{% endif %}
     <form method="post" action="/zugaenge/azure/guthaben" style="display:inline"><input type="hidden" name="zurueck" value="/projekt/{{ p.id }}"><button class="secondary klein">Prüfen</button></form></div>
   {% endif %}
   {% if kd_svg %}

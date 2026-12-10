@@ -35,58 +35,154 @@ def tagessatz_eur():
     return round(s * 24 / azure.MWST, 2)
 
 
-def pruefen():
-    """Stand holen und merken → dict (status: gedeckt | knapp | aufgebraucht | unbekannt)."""
-    api = azure.Azure(azure.konto())
-    sub = api.sub
-    abo = api._req("GET", f"/subscriptions/{sub}?api-version={azure.V['sub']}").json()
-    quota = (abo.get("subscriptionPolicies") or {}).get("quotaId", "")
-    r = {"ts": time.time(), "abo": abo.get("displayName", ""), "art": "sponsorship" if quota.startswith("Sponsored") else "",
-         "monat": None, "waehrung": "", "guthaben": None, "ablauf": "", "posten": [], "hinweis": ""}
-    # Verbrauch im laufenden Monat (Cost Management)
-    try:
-        j = api._req("POST", f"/subscriptions/{sub}/providers/Microsoft.CostManagement/query?api-version=2023-03-01", json={
-            "type": "ActualCost", "timeframe": "MonthToDate",
-            "dataset": {"granularity": "None", "aggregation": {"summe": {"name": "Cost", "function": "Sum"}}}}).json()
-        zeilen = (j.get("properties") or {}).get("rows") or []
-        spalten = [c["name"] for c in (j.get("properties") or {}).get("columns") or []]
-        if zeilen:
-            r["monat"] = round(float(zeilen[0][0]), 2)
-            r["waehrung"] = zeilen[0][spalten.index("Currency")] if "Currency" in spalten else ""
-        else:
-            r["monat"] = 0.0
-    except ApiError as ex:
-        r["hinweis"] = f"Verbrauch nicht lesbar ({ex})"
-    # Guthaben am Abrechnungsprofil (Microsoft-Kundenvereinbarung)
-    if not r["art"]:
+def _abos(api):
+    """Alle Abonnements des Kontos mit Angebot (quotaId) und Abrechnungsprofil (nur Microsoft-Kundenvereinbarung, sonst "")."""
+    out = []
+    for a in api.abos():
+        j = api._req("GET", f"/subscriptions/{a['id']}?api-version={azure.V['sub']}").json()
+        q = (j.get("subscriptionPolicies") or {}).get("quotaId", "")
         try:
-            bp = api._req("GET", f"/subscriptions/{sub}/providers/Microsoft.Billing/billingProperty/default?api-version=2020-05-01").json()
-            profil = (bp.get("properties") or {}).get("billingProfileId")
-            if not profil:
-                raise ApiError("kein Abrechnungsprofil (keine Microsoft-Kundenvereinbarung)")
-            r["art"] = "mca"
-            lots = api._req("GET", f"{profil}/providers/Microsoft.Consumption/lots?api-version=2023-05-01").json().get("value", [])
-            for x in lots:
-                p = x.get("properties") or {}
-                if p.get("status") not in ("Active", "Expiring"):
-                    continue
-                rest, w = _betrag(p.get("closedBalance"))
-                r["posten"].append({"quelle": p.get("source", ""), "rest": rest, "start": _betrag(p.get("originalAmount"))[0], "waehrung": w,
-                                    "ablauf": (p.get("expirationDate") or "")[:10]})
-            if r["posten"]:
-                # Stand nach der letzten Rechnung (wie das Portal) – der Verbrauch seitdem (dieser Monat) geht noch ab
-                r["nach_rechnung"] = round(sum(x["rest"] for x in r["posten"]), 2)
-                r["guthaben"] = round(max(0.0, r["nach_rechnung"] - (r["monat"] or 0)), 2)
-                r["waehrung"] = r["waehrung"] or r["posten"][0]["waehrung"]
-                r["ablauf"] = min(x["ablauf"] for x in r["posten"] if x["ablauf"]) if any(x["ablauf"] for x in r["posten"]) else ""
-            else:
-                r["guthaben"], r["keins"] = 0.0, True   # nichts Aktives: abgelaufen (z. B. Grant nicht verlängert) oder nie da
-        except ApiError as ex:
-            r["art"] = r["art"] or "unbekannt"
-            r["hinweis"] = (r["hinweis"] + " · " if r["hinweis"] else "") + f"Guthaben nicht lesbar ({ex}) – im Portal nachsehen"
+            bp = api._req("GET", f"/subscriptions/{a['id']}/providers/Microsoft.Billing/billingProperty/default?api-version=2020-05-01").json()
+            profil = (bp.get("properties") or {}).get("billingProfileId") or ""
+        except ApiError:
+            profil = ""   # ältere Angebote (Sponsorship, Pay-As-You-Go) hängen an keinem Abrechnungsprofil
+        out.append({**a, "quota": q, "profil": profil.lower(), "sponsored": q.startswith("Sponsored")})
+    return out
+
+
+def _profile(api, abos):
+    """Abrechnungsprofile, die das Konto sieht: die der Abonnements und die aller Abrechnungskonten (Kundenvereinbarung) –
+    dort liegt das Guthaben neuer Non-Profit-Grants (Nonprofit Hub), auch wenn noch kein Abonnement daran hängt."""
+    profile = {a["profil"]: a["profil"] for a in abos if a["profil"]}
+    try:
+        konten = api._req("GET", "/providers/Microsoft.Billing/billingAccounts?api-version=2020-05-01&$expand=billingProfiles").json().get("value", [])
+    except ApiError:
+        konten = []
+    for k in konten:
+        for bp in ((k.get("properties") or {}).get("billingProfiles") or {}).get("value", []) or []:
+            pid = (bp.get("id") or "").lower()
+            if pid:
+                profile[pid] = (bp.get("properties") or {}).get("displayName") or pid
+    return profile
+
+
+def _lots(api, profile):
+    posten = []
+    for pid, name in profile.items():
+        lots = api._req("GET", f"{pid}/providers/Microsoft.Consumption/lots?api-version=2023-05-01").json().get("value", [])
+        for x in lots:
+            p = x.get("properties") or {}
+            if p.get("status") not in ("Active", "Expiring"):
+                continue
+            rest, w = _betrag(p.get("closedBalance"))
+            posten.append({"quelle": p.get("source", ""), "rest": rest, "start": _betrag(p.get("originalAmount"))[0], "waehrung": w,
+                           "ablauf": (p.get("expirationDate") or "")[:10], "profil": pid, "profil_name": name if name != pid else ""})
+    return posten
+
+
+def _verbrauch(api, sub, von, bis):
+    """Eine Abfrage je Abonnement: Kosten je Tag von … bis (Cost Management erlaubt nur wenige Abfragen je Minute)."""
+    j = api._req("POST", f"/subscriptions/{sub}/providers/Microsoft.CostManagement/query?api-version=2023-03-01", json={
+        "type": "ActualCost", "timeframe": "Custom", "timePeriod": {"from": f"{von}T00:00:00Z", "to": f"{bis}T23:59:59Z"},
+        "dataset": {"granularity": "Daily", "aggregation": {"summe": {"name": "Cost", "function": "Sum"},
+                                                           "usd": {"name": "CostUSD", "function": "Sum"}}}}).json()
+    pr = j.get("properties") or {}
+    sp = [c["name"] for c in pr.get("columns") or []]
+    i_k, i_u, i_t = sp.index("summe"), sp.index("usd"), sp.index("UsageDate")
+    i_w = sp.index("Currency") if "Currency" in sp else None
+    tage, w = {}, ""
+    for z in pr.get("rows") or []:
+        t = str(z[i_t])
+        k = f"{t[:4]}-{t[4:6]}-{t[6:8]}"
+        e = tage.setdefault(k, [0.0, 0.0])
+        e[0] += float(z[i_k])
+        e[1] += float(z[i_u])
+        w = z[i_w] if i_w is not None else w
+    return tage, w
+
+
+def _server_abos():
+    """Abonnement je laufendem Azure-Server der Automatik (aus der Ressourcen-Kennung)."""
+    out = {}
+    for p in db.projects():
+        d = p["data"]
+        cid = d.get("cloud_id") or ""
+        if d.get("kind") == "server" and d.get("anbieter") == "azure" and cid.startswith("/subscriptions/") and not d.get("geloescht"):
+            out.setdefault(cid.split("/")[2].lower(), []).append(p["name"])
+    return out
+
+
+def pruefen():
+    """Stand holen und merken → dict (status: gedeckt | knapp | aufgebraucht | keins | unbekannt).
+    Reihenfolge: Guthaben am Abrechnungsprofil (neue Grants, live) – sonst eingetragener Zuschuss minus Verbrauch – sonst keins.
+    Ist der Verbrauch gerade nicht lesbar (z. B. 429 von Cost Management), gilt der zuletzt gelesene mit seinem Zeitpunkt."""
+    api = azure.Azure(azure.konto())
+    alt = stand()
+    heute = dt.date.today()
+    abos = _abos(api)
+    gew = next((a for a in abos if a["id"] == api.sub), {"name": "", "sponsored": False})
+    r = {"ts": time.time(), "abo": gew["name"], "art": "", "monat": None, "waehrung": "", "guthaben": None, "ablauf": "",
+         "posten": [], "hinweis": "", "abos_ohne": []}
+    hinweise = []
+    try:
+        r["posten"] = _lots(api, _profile(api, abos))
+    except ApiError as ex:
+        hinweise.append(f"Guthaben am Abrechnungsprofil nicht lesbar ({ex})")
     z = zuschuss()
-    if z and not (r["posten"] and not r.get("keins")):
-        _zuschuss(api, r, z)
+    monatsanfang = heute.replace(day=1)
+    von = min(monatsanfang, dt.date.fromisoformat(z["von"])) if z else monatsanfang
+    # Verbrauch: eine Abfrage je Abonnement
+    je, fehler = {}, ""
+    for a in abos:
+        try:
+            je[a["id"]] = _verbrauch(api, a["id"], von, heute)
+        except ApiError as ex:
+            fehler = str(ex)
+            break
+    if fehler:
+        r["verbrauch_von"] = alt.get("verbrauch_von") or {}
+        r["verbrauch_stand"] = alt.get("verbrauch_stand") or 0
+        hinweise.append("Verbrauch gerade nicht lesbar (" + fehler + ")" +
+                        (f" – Stand vom {dt.datetime.fromtimestamp(r['verbrauch_stand']).strftime('%d.%m. %H:%M')}" if r["verbrauch_stand"] else ""))
+    else:
+        r["verbrauch_von"] = {sid: {"tage": t, "w": w} for sid, (t, w) in je.items()}
+        r["verbrauch_stand"] = time.time()
+    vv = r["verbrauch_von"]
+
+    def summe(subs, ab, usd=False):
+        """Verbrauch der Abonnements ab einem Tag – in der Abrechnungswährung oder (usd) in USD laut Azure."""
+        w = next(((vv.get(sid) or {}).get("w") for sid in subs if (vv.get(sid) or {}).get("w")), "")
+        return round(sum(v[1 if usd else 0] for sid in subs for tag, v in (vv.get(sid) or {}).get("tage", {}).items()
+                         if tag >= str(ab)), 2), ("USD" if usd else w)
+
+    r["monat"], r["waehrung"] = summe([api.sub], monatsanfang) if vv else (None, "")
+    server = _server_abos()
+    if r["posten"]:
+        profile = {x["profil"] for x in r["posten"]}
+        drin = [a["id"] for a in abos if a["profil"] in profile]
+        r["art"] = "mca"
+        verbraucht, w = summe(drin, monatsanfang) if vv else (0.0, "")
+        # Stand nach der letzten Rechnung (wie das Portal) – der Verbrauch seitdem (dieser Monat) geht noch ab
+        r["nach_rechnung"] = round(sum(x["rest"] for x in r["posten"]), 2)
+        r["guthaben"] = round(max(0.0, r["nach_rechnung"] - verbraucht), 2)
+        r["waehrung"] = r["posten"][0]["waehrung"] or w
+        r["ablauf"] = min((x["ablauf"] for x in r["posten"] if x["ablauf"]), default="")
+        r["abos_ohne"] = [{"abo": a["name"], "server": server[a["id"].lower()]} for a in abos
+                          if a["id"] not in drin and a["id"].lower() in server]
+    elif z:
+        sp = [a["id"] for a in abos if a["sponsored"]] or [api.sub]
+        verbraucht, w = summe(sp, z["von"], usd=z["waehrung"] == "USD") if vv else (0.0, "")
+        rest = round(max(0.0, z["betrag"] - verbraucht), 2)
+        tage = max(1, (heute - dt.date.fromisoformat(z["von"])).days)
+        eigen = tagessatz_eur() * (USD_JE_EUR if z["waehrung"] == "USD" else 1)
+        r.update(art="zuschuss", guthaben=rest, ablauf=z["bis"], waehrung=z["waehrung"], abos=len(sp), verbraucht=verbraucht,
+                 satz=round(max(verbraucht / tage, eigen) if tage >= 7 else eigen, 2),   # erste Woche: zu wenig Verlauf, Preise der Automatik
+                 posten=[{"quelle": "Zuschuss (eingetragen)", "rest": rest, "start": z["betrag"], "waehrung": z["waehrung"], "ablauf": z["bis"]}])
+        if heute > dt.date.fromisoformat(z["bis"]):
+            r.update(keins=True, guthaben=0.0)
+    else:
+        r.update(art="sponsorship" if gew["sponsored"] else "mca", guthaben=0.0, keins=True)
+    r["hinweis"] = " · ".join(hinweise)
     _bewerten(r)
     db.set_setting(KEY, json.dumps(r))
     return r
@@ -113,50 +209,6 @@ def zuschuss_setzen(betrag, waehrung, von, bis):
     dt.date.fromisoformat(von), dt.date.fromisoformat(bis)   # ValueError bei falschem Datum
     db.set_setting(ZKEY, json.dumps({"betrag": float(betrag), "waehrung": waehrung if waehrung in ("USD", "EUR") else "USD",
                                      "von": von, "bis": bis}))
-
-
-def _kosten(api, sub, von, bis, feld):
-    j = api._req("POST", f"/subscriptions/{sub}/providers/Microsoft.CostManagement/query?api-version=2023-03-01", json={
-        "type": "ActualCost", "timeframe": "Custom", "timePeriod": {"from": f"{von}T00:00:00Z", "to": f"{bis}T23:59:59Z"},
-        "dataset": {"granularity": "None", "aggregation": {"summe": {"name": feld, "function": "Sum"}}}}).json()
-    pr = j.get("properties") or {}
-    spalten = [c["name"] for c in pr.get("columns") or []]
-    zeilen = pr.get("rows") or []
-    if not zeilen:
-        return 0.0, ""
-    return float(zeilen[0][0]), (zeilen[0][spalten.index("Currency")] if "Currency" in spalten else ("USD" if feld == "CostUSD" else ""))
-
-
-def _zuschuss(api, r, z):
-    """Stand = eingetragener Betrag − Verbrauch seit Beginn in allen Sponsorship-Abonnements (sonst im gewählten)."""
-    heute = dt.date.today()
-    bis = min(heute, dt.date.fromisoformat(z["bis"]))
-    abos = []
-    for a in api.abos():
-        q = (api._req("GET", f"/subscriptions/{a['id']}?api-version={azure.V['sub']}").json().get("subscriptionPolicies") or {}).get("quotaId", "")
-        if q.startswith("Sponsored"):
-            abos.append(a["id"])
-    abos = abos or [api.sub]
-    verbraucht = 0.0
-    try:
-        for sub in abos:
-            betrag, w = _kosten(api, sub, z["von"], bis, "Cost")
-            if betrag and w and w != z["waehrung"] and z["waehrung"] == "USD":
-                betrag, w = _kosten(api, sub, z["von"], bis, "CostUSD")
-            if betrag and w and w != z["waehrung"]:
-                raise ApiError(f"Azure rechnet in {w}, der Zuschuss läuft in {z['waehrung']}")
-            verbraucht += betrag
-    except ApiError as ex:
-        r["hinweis"] = (r["hinweis"] + " · " if r["hinweis"] else "") + f"Verbrauch seit Beginn des Zuschusses nicht lesbar ({ex})"
-        return
-    rest = round(max(0.0, z["betrag"] - verbraucht), 2)
-    tage = max(1, (heute - dt.date.fromisoformat(z["von"])).days)
-    eigen = tagessatz_eur() * (USD_JE_EUR if z["waehrung"] == "USD" else 1)
-    r.update(art="zuschuss", guthaben=rest, ablauf=z["bis"], waehrung=z["waehrung"], keins=False, abos=len(abos),
-             verbraucht=round(verbraucht, 2), satz=round(max(verbraucht / tage, eigen) if tage >= 7 else eigen, 2),   # erste Woche: zu wenig Verlauf, Preise der Automatik
-             posten=[{"quelle": "Zuschuss (eingetragen)", "rest": rest, "start": z["betrag"], "waehrung": z["waehrung"], "ablauf": z["bis"]}])
-    if heute > dt.date.fromisoformat(z["bis"]):
-        r.update(keins=True, guthaben=0.0)
 
 
 def _bewerten(r):
