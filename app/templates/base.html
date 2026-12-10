@@ -52,6 +52,20 @@ document.addEventListener('click', async (ev) => {
     });
   });
 })();
+// Menü: Breite ziehen wie die linke Seite im LV, gemerkt in diesem Browser; Doppelklick = Vorgabe
+(() => {
+  const m = document.getElementById('menue'), g = m && m.querySelector('.menue-griff');
+  if (!g) return;
+  const setze = (b) => { m.style.width = Math.max(260, Math.min(b, Math.round(innerWidth * 0.6))) + 'px'; };
+  try { const b = +localStorage.getItem('da.menue.breite'); if (b) setze(b); } catch (e) {}
+  g.addEventListener('mousedown', (e) => {
+    e.preventDefault(); const x0 = e.clientX, b0 = m.offsetWidth;
+    const zieh = (ev) => setze(b0 + ev.clientX - x0);
+    const los = () => { removeEventListener('mousemove', zieh); removeEventListener('mouseup', los); try { localStorage.setItem('da.menue.breite', m.offsetWidth); } catch (e) {} };
+    addEventListener('mousemove', zieh); addEventListener('mouseup', los);
+  });
+  g.addEventListener('dblclick', () => { m.style.width = ''; try { localStorage.removeItem('da.menue.breite'); } catch (e) {} });
+})();
 // Menü: auf-/zugeklappte Knoten merken (nur in diesem Browser)
 (() => {
   let zu = {}; try { zu = JSON.parse(localStorage.getItem('da.menue.zu') || '{}'); } catch (e) {}

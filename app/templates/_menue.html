@@ -1,6 +1,6 @@
 {# Menü links: Hardware & Cloud → Server → Instanzen · Apps & Büros · Konten (Mock Board 9) #}
 {% set pfad = request.path %}
-<aside class="menue">
+<aside class="menue" id="menue"><div class="menue-griff" title="Breite ziehen – Doppelklick: zurück"></div>
   <a class="mn {{ 'on' if pfad == '/' }}" href="/">Übersicht <span class="k">Kosten · Störungen</span></a>
 
   <div class="mg">Hardware &amp; Cloud</div>
@@ -16,7 +16,7 @@
         <details data-k="sv-{{ s.id or s.pid }}" {{ 'open data-hier' if pfad == ziel or ('/host/' ~ s.id) == pfad }}>
           <summary class="mn l2 {{ 'on' if pfad == ziel or ('/host/' ~ s.id) == pfad }}" {% if h.art == 'standort' %}draggable="true" data-srv="{{ s.id }}" title="Auf einen anderen Standort ziehen"{% endif %}><a href="{{ ziel }}"><span class="dot {{ 'grau' if s.angehalten else 'gruen' }}"></span>{{ s.name }}</a><span class="k">{{ s.inst|length }}</span></summary>
           {% for i in s.inst %}
-            <a class="mn l3 {{ 'on' if pfad == '/instanz/' ~ i.pid ~ '/' ~ i.w }}" href="/instanz/{{ i.pid }}/{{ i.w }}"><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span>{{ i.name }} <span class="k">{{ i.umg }}</span></a>
+            <a class="mn l3 {{ 'on' if pfad == '/instanz/' ~ i.pid ~ '/' ~ i.w }}" href="/instanz/{{ i.pid }}/{{ i.w }}"><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span>{{ i.name }} <span class="k">{{ i.umg }} :{{ i.port }}</span></a>
           {% endfor %}
         </details>
       {% endfor %}
@@ -29,7 +29,7 @@
         <details data-k="sv-{{ s.id }}" {{ 'open data-hier' if pfad == '/host/' ~ s.id }}>
           <summary class="mn l2 {{ 'on' if pfad == '/host/' ~ s.id }}" draggable="true" data-srv="{{ s.id }}" title="Auf einen Standort ziehen"><a href="/host/{{ s.id }}"><span class="dot gruen"></span>{{ s.name }}</a><span class="k">{{ s.inst|length }}</span></summary>
           {% for i in s.inst %}
-            <a class="mn l3 {{ 'on' if pfad == '/instanz/' ~ i.pid ~ '/' ~ i.w }}" href="/instanz/{{ i.pid }}/{{ i.w }}"><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span>{{ i.name }} <span class="k">{{ i.umg }}</span></a>
+            <a class="mn l3 {{ 'on' if pfad == '/instanz/' ~ i.pid ~ '/' ~ i.w }}" href="/instanz/{{ i.pid }}/{{ i.w }}"><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span>{{ i.name }} <span class="k">{{ i.umg }} :{{ i.port }}</span></a>
           {% endfor %}
         </details>
       {% endfor %}
@@ -42,7 +42,15 @@
   {% for g, lst in MENUE.apps %}
     <details data-k="ap-{{ g }}" {{ 'open' if lst|selectattr('pid', 'equalto', (pfad.split('/')[2]|int if pfad.startswith('/projekt/') and pfad.split('/')[2].isdigit() else -1))|list }}>
       <summary class="mn"><span>{{ g }}</span><span class="k">{{ lst|length }}</span></summary>
-      {% for a in lst %}<a class="mn l2 {{ 'on' if pfad == '/projekt/' ~ a.pid }}" href="/projekt/{{ a.pid }}">{{ a.name }}</a>{% endfor %}
+      {% for a in lst %}
+        <details data-k="app-{{ a.pid }}" {{ 'open data-hier' if pfad == '/projekt/' ~ a.pid }}>
+          <summary class="mn l2 {{ 'on' if pfad == '/projekt/' ~ a.pid }}"><a href="/projekt/{{ a.pid }}">{{ a.name }}</a><span class="k">{{ a.orte|map(attribute='standort')|unique|join(' · ') }}</span></summary>
+          {% for o in a.orte %}
+            <a class="mn l3 kette {{ 'on' if pfad == '/instanz/' ~ a.pid ~ '/' ~ o.w }}" href="/instanz/{{ a.pid }}/{{ o.w }}">
+              <span class="umg">{{ o.umg }}</span><span class="glied">{{ o.standort }}</span>›<span class="glied">{{ o.server }}</span><span class="k">:{{ o.port }}</span></a>
+          {% endfor %}
+        </details>
+      {% endfor %}
     </details>
   {% endfor %}
   <a class="mn klein" href="/neu">＋ Neues Projekt</a> <a class="mn klein" href="/buero/neu">＋ Neues Büro</a>

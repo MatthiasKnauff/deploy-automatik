@@ -60,13 +60,26 @@ def menue():
         hw.append({"art": "cloud", "id": k, "name": cloud.ANBIETER.get(k, (None, k))[1], "server": lst})
     ohne = [{"id": x["id"], "name": x["name"], "inst": inst.get(x["id"], [])} for x in servers
             if not x.get("standort_id") and x["id"] not in cloud_sids]   # auch ohne Proxmox-Zugang: per Drag & Drop auf den Standort
+    # wo jede Instanz liegt: Standort bzw. Cloud-Anbieter › Server
+    wo = {x["id"]: ((db.standort(x["standort_id"]) or {}).get("name") if x.get("standort_id") else None, x["name"]) for x in servers}
+    for p in cloud_p:
+        sid = p["data"].get("server_id")
+        if sid in wo:
+            wo[sid] = (cloud.ANBIETER.get(p["data"].get("anbieter"), (None, "Cloud"))[1], p["name"])
     gruppen = {}
     for p in db.projects():
         d = p["data"]
         if d.get("kind") == "server":
             continue
         g = "Büros mit dem Bauportal" if d.get("kind") == "buero" else ((d.get("ordner") or "").strip() or "Ohne Ordner")
-        gruppen.setdefault(g, []).append({"pid": p["id"], "name": p["name"]})
+        orte = []
+        for w in UMG:
+            e = d.get(w)
+            if isinstance(e, dict) and e.get("server_id"):
+                st, sv = wo.get(e["server_id"], (None, "?"))
+                orte.append({"w": w, "umg": UMG[w], "standort": st or "ohne Standort", "server": sv, "port": e.get("host_port"),
+                             "sid": e["server_id"]})
+        gruppen.setdefault(g, []).append({"pid": p["id"], "name": p["name"], "orte": orte})
     reihe = sorted(gruppen, key=lambda g: (g != "Büros mit dem Bauportal", g == "Ohne Ordner", g.lower()))
     return {"hw": hw, "ohne": ohne, "apps": [(g, sorted(gruppen[g], key=lambda x: x["name"].lower())) for g in reihe]}
 
