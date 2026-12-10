@@ -296,6 +296,21 @@ def fortsetzen(pid):
     c.log(f"▶ Fortgesetzt auf {ip}")
 
 
+def neu_anlegen(pid, name, slug):
+    """Azure kann VMs nicht umbenennen: sichern, alles beim Anbieter löschen (Ressourcengruppe mit VM, Platte, IP, Netz, Firewall),
+    unter neuem Namen neu anlegen und die Sicherung zurückspielen – IP, DNS und Proxy zieht fortsetzen() nach."""
+    c = _ctx(pid)
+    if c.p.get("angehalten"):
+        raise ApiError("Der Server ist bei Azure angehalten – erst starten, dann neu anlegen (gesichert wird der laufende Server).")
+    if not c.p.get("pausiert"):
+        pausieren(pid)
+    alt = db.umbenennen(pid, name)
+    db.update_project_data(pid, slug=slug)
+    db.set_slug(pid, slug)
+    c.log(f"Neu anlegen unter neuem Namen: „{alt}“ → „{name}“")
+    fortsetzen(pid)
+
+
 def anhalten(pid):
     """Azure: die VM anhalten (deallocate) – keine VM-Kosten mehr, Festplatte und feste IP bleiben (und kosten weiter)."""
     from . import buero

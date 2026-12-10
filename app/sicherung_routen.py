@@ -150,6 +150,12 @@ def anhalten(pid):
     return redirect(url_for("project", pid=pid))
 
 
+def _hostname(name):
+    """Name → gültiger Hostname (Kleinbuchstaben, Ziffern, Bindestrich)."""
+    t = name.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]", "-", t)).strip("-")[:40]
+
+
 @bp.post("/projekt/<int:pid>/umbenennen")
 @login_required
 def umbenennen(pid):
@@ -164,7 +170,7 @@ def umbenennen(pid):
         flash(f"„{name}“ gibt es schon.", "fehler")
         return redirect(url_for("project", pid=pid))
     d = p["data"]
-    host = re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]", "-", name.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss"))).strip("-")[:63]
+    host = _hostname(name)
     beim = ""
     if d.get("cloud_id") and not d.get("geloescht"):
         try:
@@ -175,6 +181,31 @@ def umbenennen(pid):
     alt = db.umbenennen(pid, name)
     db.add_log(pid, f"Umbenannt: „{alt}“ → „{name}“{beim}")
     flash(f"Umbenannt in „{name}“{beim}.", "ok")
+    return redirect(url_for("project", pid=pid))
+
+
+@bp.post("/projekt/<int:pid>/neu-anlegen")
+@login_required
+def neu_anlegen(pid):
+    """Azure: unter neuem Namen neu anlegen (sichern → alles löschen → neu anlegen → zurückspielen)."""
+    p = db.project(pid)
+    d = p["data"]
+    name = " ".join(request.form.get("name", "").split())[:60]
+    slug = _hostname(name)
+    if request.form.get("bestaetigung", "").strip() != p["name"]:
+        flash(f"Zum Neu-Anlegen „{p['name']}“ eintippen.", "fehler")
+    elif not slug or name == p["name"]:
+        flash("Bitte einen neuen Namen eintragen.", "fehler")
+    elif any(x["id"] != pid and (x["name"] == name or x["slug"] == slug) for x in db.projects()):
+        flash(f"„{name}“ gibt es schon.", "fehler")
+    elif not gdrive.angemeldet():
+        flash("Erst Google Drive unter Zugänge anmelden – ohne Sicherung wird nichts gelöscht.", "fehler")
+    else:
+        try:
+            sicherung.im_hintergrund(d["server_id"], "neu anlegen", sicherung.neu_anlegen, pid, name, slug)
+            flash(f"Wird gesichert, bei Azure gelöscht und als „{name}“ neu angelegt – das dauert eine Weile, der Stand steht hier.", "ok")
+        except ApiError as ex:
+            flash(str(ex), "fehler")
     return redirect(url_for("project", pid=pid))
 
 

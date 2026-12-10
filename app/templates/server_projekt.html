@@ -9,7 +9,25 @@
       <input name="name" value="{{ p.name }}" maxlength="60" style="width:220px" aria-label="Neuer Name">
       <button class="klein">Umbenennen</button>
       <span class="small muted">{% if d.anbieter == 'azure' %}nur in der Automatik – Azure kann VMs nicht umbenennen{% else %}auch beim Anbieter (als Hostname, z. B. „gk3-buero“){% endif %}</span>
-    </form></details>
+    </form>
+    {% if d.anbieter == 'azure' and d.cloud_id and not d.geloescht %}
+    <form method="post" action="/projekt/{{ p.id }}/neu-anlegen" class="neu-anlegen">
+      <div class="warn-gross"><strong>⚠ Auch bei Azure umbenennen = alles löschen und neu anlegen</strong>
+        <ol>
+          <li>Die Automatik sichert den Server auf Google Drive und prüft die Sicherung.</li>
+          <li>Dann löscht sie bei Azure <strong>alles, was dazugehört</strong>: die Ressourcengruppe „{{ (d.cloud_id or '').split('/')[4] if (d.cloud_id or '').count('/') > 4 else 'da-' ~ p.slug }}“ mit VM, Festplatte, öffentlicher IP, Netz und Firewall.</li>
+          <li>Danach legt sie unter dem neuen Namen alles neu an und spielt die Sicherung zurück.</li>
+        </ol>
+        Solange sind <strong>alle Apps auf diesem Server nicht erreichbar</strong>. Die <strong>öffentliche IP ändert sich</strong> – DNS-Einträge und Proxy zieht die Automatik nach;
+        Freigaben in fremden Firewalls (z. B. FRITZ!Box, Kunden) musst du selbst ändern. Geht die Sicherung schief, wird nichts gelöscht.
+        {% if d.angehalten %}<br><strong>Der Server ist angehalten – erst starten.</strong>{% endif %}</div>
+      <div class="row" style="margin-top:8px">
+        <input name="name" placeholder="Neuer Name" maxlength="60" style="width:200px" aria-label="Neuer Name">
+        <input name="bestaetigung" placeholder="Zum Bestätigen „{{ p.name }}“ eintippen" style="width:260px">
+        <button class="danger" {{ 'disabled' if d.angehalten }}>Sichern, alles löschen und neu anlegen</button>
+      </div>
+    </form>{% endif %}
+  </details>
   <span class="badge {{ state[0] }}">{{ 'gelöscht' if d.geloescht else state[1] }}</span>
   <span class="spacer"></span>
   {% if not d.geloescht %}{% for t, u in anbieter_links %}<a class="btn secondary" href="{{ u }}" target="_blank" rel="noopener">{{ t }} ↗</a>{% endfor %}{% endif %}

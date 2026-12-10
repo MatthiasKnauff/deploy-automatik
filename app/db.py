@@ -272,6 +272,11 @@ def umbenennen(pid, name):
     return alt
 
 
+def set_slug(pid, slug):
+    with connect() as c:
+        c.execute("UPDATE projects SET slug=? WHERE id=?", (slug, pid))
+
+
 def kommentar_setzen(tabelle, rid, text):
     """Kommentar an einem Server, Proxy Manager oder Standort → alter Text."""
     assert tabelle in ("servers", "proxies", "standorte")
