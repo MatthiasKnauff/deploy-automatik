@@ -1,35 +1,42 @@
-{# Menü links als Baumtabelle (wie die linke Seite im LV): Hardware & Cloud (Standort › Server › Instanz) · Apps & Büros · Konten #}
-{% macro baum(zeilen, titel, kopf_art, kopf_ort) %}
-<div class="mg">{{ titel }}</div>
-<table class="mbaum">
-  <colgroup><col><col style="width:96px"><col style="width:112px"></colgroup>
-  <tr class="mkopf"><th>Name</th><th>{{ kopf_art }}</th><th>{{ kopf_ort }}</th></tr>
-  {% for z in zeilen %}
-  <tr class="mz e{{ z.ebene }} t-{{ z.typ }} {{ 'hier' if z.hier }}" data-id="{{ z.id }}" data-eltern="{{ z.eltern }}"
-      {% if z.kinder %}data-auf="{{ 1 if z.offen else '' }}"{% endif %}
-      {% if z.srv %}draggable="true" data-srv="{{ z.srv }}" title="Auf einen anderen Standort ziehen"{% endif %}
-      {% if z.ablage is defined %}data-ablage="{{ z.ablage }}"{% endif %}>
-    <td class="mn">
-      <span class="ein" style="width:{{ z.ebene * 18 }}px"></span>
-      {% if z.kinder %}<button type="button" class="klapp" aria-label="auf/zu"></button>{% else %}<span class="klapp leer"></span>{% endif %}
-      <span class="ic ic-{{ z.typ }}"></span>
-      {% if z.dot %}<span class="dot {{ z.dot }}"></span>{% endif %}
-      {% if z.href %}<a href="{{ z.href }}">{{ z.name }}</a>{% else %}<span class="nm">{{ z.name }}</span>{% endif %}
-    </td>
-    <td class="ma">{% if z.umg %}<span class="umg umg-{{ z.umg }}">{{ z.art }}</span>{% else %}{{ z.art }}{% endif %}</td>
-    <td class="mo">{{ z.ort }}</td>
-  </tr>
-  {% endfor %}
-</table>
+{# Menü links im Stil der Navigation des Bauportals (z. B. Ausschreibung): Gruppenbalken · Einträge mit Symbolkachel ·
+   darunter eingerückt die Instanzen. Gruppen: je Standort/Cloud (Server › Instanzen), je Ordner (App › Instanzen mit Kette), Konten. #}
+{% macro eintrag(z) %}
+<div class="nv-e e{{ z.ebene }} t-{{ z.typ }} {{ 'hier' if z.hier }}" data-id="{{ z.id }}" data-eltern="{{ z.eltern }}"
+     {% if z.srv %}draggable="true" data-srv="{{ z.srv }}" title="Auf einen anderen Standort ziehen"{% endif %}>
+  <a class="nv-a" href="{{ z.href or '#' }}">
+    {% if z.ebene == 1 %}<span class="nv-k{{ ' k-' ~ z.kachel if z.kachel }}"></span>{% else %}<span class="nv-k2 k-{{ z.typ }}"></span>{% endif %}
+    <span class="nv-t"><span class="nv-n">{% if z.dot %}<span class="dot {{ z.dot }}"></span>{% endif %}{{ z.name }}</span>
+      {% if z.unter %}<span class="nv-u">{{ z.unter }}</span>{% endif %}</span>
+    {% if z.umg %}<span class="umg umg-{{ z.umg }}">{{ z.art }}</span>{% endif %}
+    {% if z.ort and z.ebene == 2 %}<span class="nv-p">{{ z.ort }}</span>{% endif %}
+  </a>
+</div>
+{% endmacro %}
+{% macro gruppen(zeilen) %}
+{% for z in zeilen %}
+  {% if z.ebene == 0 %}
+  <div class="nv-g" data-id="{{ z.id }}" {% if z.ablage is defined %}data-ablage="{{ z.ablage }}"{% endif %}>
+    <div class="nv-gb">{% if z.dot %}<span class="dot {{ z.dot }}"></span>{% endif %}<span class="nv-gn">{{ z.name }}</span>
+      <span class="nv-gk">{{ z.art }}{{ ' · ' if z.art and z.ort }}{{ z.ort }}</span></div>
+    {% if z.href %}<a class="nv-gl" href="{{ z.href }}" title="Standort öffnen: Zugänge, Proxmox">↗</a>{% endif %}
+  </div>
+  {% else %}{{ eintrag(z) }}{% endif %}
+{% endfor %}
 {% endmacro %}
 <aside class="menue" id="menue"><div class="menue-griff" title="Breite ziehen – Doppelklick: zurück"></div>
-  <a class="mlink {{ 'on' if request.path == '/' }}" href="/">Übersicht <span class="k">Kosten · Störungen</span></a>
-  {{ baum(MENUE.hw, 'Hardware & Cloud', 'Art', 'Adresse / Port') }}
-  <div class="mplus"><a href="/standort/neu">＋ Standort (Proxmox)</a><a href="/server-vorbereiten">＋ Server vorbereiten</a></div>
-  {{ baum(MENUE.apps, 'Apps & Büros', 'Umgebung', 'Port') }}
-  <div class="mplus"><a href="/neu">＋ Neues Projekt</a><a href="/buero/neu">＋ Neues Büro</a></div>
-  <div class="mg">Konten</div>
-  {% for a, t in [('cloud', 'Cloud & DNS'), ('azure', 'Microsoft Azure'), ('github_token', 'GitHub'), ('gdrive', 'Google Drive'), ('mail', 'Mailserver'), ('server', 'Docker-Server & Proxy Manager')] %}
-  <a class="mlink" href="/zugaenge#{{ a }}">{{ t }}</a>
+ <div class="nv-karte">
+  <div class="nv-e e1 {{ 'hier' if request.path == '/' }}"><a class="nv-a" href="/"><span class="nv-k k-start"></span>
+    <span class="nv-t"><span class="nv-n">Übersicht</span><span class="nv-u">Kosten · Störungen · Freigaben</span></span></a></div>
+  <div class="nv-titel">Hardware & Cloud</div>
+  {{ gruppen(MENUE.hw) }}
+  <div class="nv-plus"><a href="/standort/neu">＋ Standort (Proxmox)</a><a href="/server-vorbereiten">＋ Server vorbereiten</a></div>
+  <div class="nv-titel">Apps & Büros</div>
+  {{ gruppen(MENUE.apps) }}
+  <div class="nv-plus"><a href="/neu">＋ Neues Projekt</a><a href="/buero/neu">＋ Neues Büro</a></div>
+  <div class="nv-g"><div class="nv-gb"><span class="nv-gn">Konten</span></div></div>
+  {% for a, t, u in [('cloud', 'Cloud & DNS', 'Hetzner, DigitalOcean, Cloudflare'), ('azure', 'Microsoft Azure', 'Anmeldung, Guthaben'), ('github_token', 'GitHub', 'Token'), ('gdrive', 'Google Drive', 'Sicherung'), ('mail', 'Mailserver', 'Meldungen'), ('server', 'Docker-Server & Proxy', 'Portainer, Proxy Manager')] %}
+  <div class="nv-e e1" data-eltern="konten"><a class="nv-a" href="/zugaenge#{{ a }}"><span class="nv-k kk kk-{{ a }}"></span>
+    <span class="nv-t"><span class="nv-n">{{ t }}</span><span class="nv-u">{{ u }}</span></span></a></div>
   {% endfor %}
+ </div>
 </aside>

@@ -37,28 +37,10 @@ document.addEventListener('click', async (ev) => {
   const ziel = b.previousElementSibling;
   if (r.ok && ziel) { ziel.textContent = r.wert; ziel.classList.add('pw-offen'); b.remove(); } else if (ziel) ziel.textContent = r.text;
 });
-// Menü (Baumtabelle): Dreieck klappt, Klick auf den Namen öffnet die Seite. Offen bleibt, was du offen hattest (dieser Browser),
-// die Vorfahren der aktuellen Seite sind immer offen; die Rollposition des Menüs bleibt beim Seitenwechsel stehen.
+// Menü: Rollposition bleibt beim Seitenwechsel stehen; Breite ziehbar; Server per Drag & Drop auf einen Standort.
 (() => {
   const m = document.getElementById('menue');
   if (!m) return;
-  let zu = {}; try { zu = JSON.parse(localStorage.getItem('da.menue.zu2') || '{}'); } catch (e) {}
-  const zeilen = [...m.querySelectorAll('tr.mz')], nach = {};
-  zeilen.forEach(z => (nach[z.dataset.eltern] = nach[z.dataset.eltern] || []).push(z));
-  const auf = (z) => z.dataset.auf === '1';
-  const zeige = () => {
-    const sicht = (z) => { const e = z.dataset.eltern; if (!e) return true; const p = m.querySelector(`tr.mz[data-id="${CSS.escape(e)}"]`); return p ? auf(p) && sicht(p) : true; };
-    zeilen.forEach(z => { z.hidden = !sicht(z); });
-  };
-  zeilen.forEach(z => { if (z.hasAttribute('data-auf') && z.dataset.auf !== '1' && zu[z.dataset.id] === false) z.dataset.auf = '1';
-                        if (z.hasAttribute('data-auf') && z.dataset.auf !== '1' && zu[z.dataset.id] === undefined && z.classList.contains('e0')) z.dataset.auf = '1'; });
-  zeige();
-  m.addEventListener('click', (e) => {
-    const k = e.target.closest('.klapp:not(.leer)'); if (!k) return;
-    const z = k.closest('tr.mz'); z.dataset.auf = auf(z) ? '' : '1'; zu[z.dataset.id] = !auf(z);
-    try { localStorage.setItem('da.menue.zu2', JSON.stringify(zu)); } catch (e) {}
-    zeige();
-  });
   try { const y = +sessionStorage.getItem('da.menue.y'); if (y) m.scrollTop = y; } catch (e) {}
   addEventListener('pagehide', () => { try { sessionStorage.setItem('da.menue.y', m.scrollTop); } catch (e) {} });
   // Breite ziehen, gemerkt; Doppelklick = Vorgabe

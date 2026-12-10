@@ -164,52 +164,56 @@ button.klein, .btn.klein { padding: 3px 10px; font-size: 13px; }
 .kd-tabelle tr.kd-vor td { color: #8a8a84; }
 .kd-tabelle tr.kd-monat td { border-top: 1px solid #e2e2dc; }
 .gruen { color: #2e7d32; }
-/* Menü links (1.24.2): Baumtabelle wie die linke Seite im LV – Name eingerückt · Art · Adresse/Port */
+/* Menü links (1.24.2): wie die Navigation im Bauportal (Ausschreibung) – Karte, graue Gruppenbalken, Einträge mit Symbolkachel,
+   die Instanzen eingerückt darunter (Umgebung als Schild, Port rechts). Kein Einklappen. */
 body.mit-menue header .inner { max-width: none; }
 .schale { display: flex; align-items: flex-start; }
 .schale main { flex: 1; min-width: 0; margin: 24px auto 64px; padding: 0 20px; }
-.menue { width: 440px; flex: none; position: sticky; top: 0; height: 100vh; overflow-y: auto; overflow-x: hidden; background: var(--panel);
-  border-right: 1px solid var(--line); padding: 8px 0 40px; font-size: 13px; }
+.menue { width: 380px; flex: none; position: sticky; top: 0; height: calc(100vh - 0px); overflow-y: auto; overflow-x: hidden; padding: 10px 6px 10px 10px; }
 .menue-griff { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; z-index: 2; }
 .menue-griff:hover { background: var(--accent-2); }
-.menue .mg { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 16px 12px 4px; }
-.menue .mlink { display: block; padding: 4px 12px; color: var(--text); border-radius: 0; }
-.menue .mlink:hover, .menue .mlink.on { background: var(--accent-2); text-decoration: none; }
-.menue .mlink .k { color: var(--muted); font-size: 11px; margin-left: 6px; }
-.menue .mplus { display: flex; gap: 14px; padding: 2px 12px 0 34px; font-size: 12px; }
-table.mbaum { width: 100%; border-collapse: collapse; table-layout: fixed; }
-table.mbaum th { font-size: 11px; font-weight: 600; color: var(--muted); text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); }
-table.mbaum th:first-child { padding-left: 12px; }
-table.mbaum td { padding: 0 6px; height: 26px; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid transparent; }
-table.mbaum tr.mz:hover td { background: var(--accent-2); }
-table.mbaum tr.hier td { background: var(--accent-2); }
-table.mbaum tr.hier td.mn { font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
-table.mbaum td.mn { padding-left: 8px; }
-table.mbaum td.mn > * { vertical-align: middle; }
-table.mbaum td.mn a, table.mbaum td.mn .nm { color: var(--text); }
-table.mbaum td.mn a:hover { color: var(--accent); }
-table.mbaum .ein { display: inline-block; }
-table.mbaum .klapp { display: inline-block; width: 16px; height: 18px; border: 0; background: none; padding: 0; cursor: pointer; color: var(--muted); font-size: 10px; }
-table.mbaum .klapp::before { content: "▶"; display: inline-block; }
-table.mbaum tr[data-auf="1"] .klapp::before { transform: rotate(90deg); }
-table.mbaum .klapp.leer { cursor: default; }
-table.mbaum .klapp.leer::before { content: ""; }
-table.mbaum .ic { display: inline-block; width: 16px; text-align: center; color: var(--muted); margin-right: 3px; }
-table.mbaum .ic-standort::before { content: "⌂"; } table.mbaum .ic-cloud::before { content: "☁"; }
-table.mbaum .ic-server::before { content: "▣"; } table.mbaum .ic-instanz::before { content: "◇"; }
-table.mbaum .ic-gruppe::before { content: "▤"; } table.mbaum .ic-app::before { content: "▦"; }
-table.mbaum .dot { width: 8px; height: 8px; margin: 0 5px 0 0; display: inline-block; }
-table.mbaum tr.e0 td.mn { font-weight: 600; }
-table.mbaum td.ma, table.mbaum td.mo { color: var(--muted); font-size: 12px; }
-table.mbaum td.mo { font-family: ui-monospace, monospace; font-size: 11.5px; }
-table.mbaum .umg { border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 600; }
-table.mbaum .umg-test { background: #fff3d6; color: #8a5a00; }
-table.mbaum .umg-prod { background: #dcf1df; color: #1f6b2a; }
-table.mbaum .umg-partner { background: #e5e8fb; color: #3340a0; }
-table.mbaum tr[data-srv] { cursor: grab; }
-table.mbaum tr.ablage td { background: var(--accent-2); box-shadow: inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent); }
-table.mbaum tr[hidden] { display: none; }
-@media (max-width: 1100px) { .menue { width: 360px; } table.mbaum col:nth-child(3), table.mbaum th:nth-child(3), table.mbaum td.mo { display: none; } }
+.nv-karte { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 8px 14px; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+.nv-titel { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 16px 6px 6px; }
+.nv-g { display: flex; align-items: center; background: #e6e8ee; border-radius: 7px; margin: 10px 0 4px; }
+.nv-gb { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 4px 10px; font-size: 12.5px; }
+.nv-gn { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nv-gk { margin-left: auto; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.nv-gl { padding: 0 10px; color: var(--muted); font-size: 13px; }
+.nv-gl:hover { color: var(--accent); text-decoration: none; }
+.nv-g.ablage { outline: 2px dashed var(--accent); background: var(--accent-2); }
+.nv-e { border-radius: 8px; }
+.nv-a { display: flex; align-items: center; gap: 10px; color: var(--text); padding: 5px 8px; border-radius: 8px; min-width: 0; }
+.nv-a:hover { background: #f1f4f8; text-decoration: none; }
+.nv-e.hier > .nv-a { background: var(--accent-2); }
+.nv-e.hier .nv-n { font-weight: 700; }
+.nv-e.e2 > .nv-a { padding: 2px 8px 2px 52px; font-size: 13px; }
+.nv-t { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
+.nv-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14.5px; }
+.nv-e.e2 .nv-n { font-size: 13px; }
+.nv-u { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nv-p { font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--muted); min-width: 44px; text-align: right; }
+.nv-n .dot { width: 7px; height: 7px; margin-right: 6px; vertical-align: 2px; }
+/* Symbolkacheln (wie im Bauportal: weiche Farbfläche, Zeichen in der Farbe) */
+.nv-k { width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; font-size: 15px; background: #eef0f4; color: #55607a; }
+.nv-k::before { content: "▣"; }
+.k-start { background: #e9f0f6; color: #2b5f8a; } .k-start::before { content: "◫"; }
+.k-lxc { background: #e6f3ea; color: #2f7a4b; } .k-lxc::before { content: "▤"; }
+.k-vm { background: #ece8f8; color: #5b45a8; } .k-vm::before { content: "▥"; }
+.k-docker { background: #e5f1f8; color: #1f6c99; } .k-docker::before { content: "◈"; }
+.k-cloud { background: #e8eefc; color: #3a5bc7; } .k-cloud::before { content: "☁"; }
+.k-app { background: #fdf0e3; color: #a2601a; } .k-app::before { content: "▦"; }
+.k-buero { background: #fbe9ec; color: #a8384c; } .k-buero::before { content: "⌂"; }
+.kk { background: #f1efe6; color: #6e6540; } .kk::before { content: "⚿"; }
+.kk-cloud::before { content: "☁"; } .kk-azure::before { content: "◭"; } .kk-github_token::before { content: "⑂"; } .kk-gdrive::before { content: "△"; } .kk-mail::before { content: "✉"; } .kk-server::before { content: "⇄"; }
+.nv-k2 { width: 14px; flex: none; color: #9aa1ad; font-size: 12px; text-align: center; }
+.nv-k2::before { content: "└"; }
+.umg { border-radius: 5px; padding: 1px 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.umg-test { background: #fff3d6; color: #8a5a00; }
+.umg-prod { background: #dcf1df; color: #1f6b2a; }
+.umg-partner { background: #e5e8fb; color: #3340a0; }
+.nv-e[data-srv] { cursor: grab; }
+.nv-plus { display: flex; gap: 14px; padding: 6px 8px 0; font-size: 12px; }
+@media (max-width: 1100px) { .menue { width: 320px; } .nv-p { display: none; } }
 @media (max-width: 720px) { .schale { display: block; } .menue { width: auto !important; position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); } .menue-griff { display: none; } }
 .pw { font-family: ui-monospace, monospace; letter-spacing: 1px; }
 .pw-offen { letter-spacing: 0; user-select: all; }

@@ -40,6 +40,8 @@ def instanzen():
 
 
 def _zeile(rid, eltern, ebene, name, href="", art="", ort="", dot="", typ="", **x):
+    if ebene == 1 and "unter" not in x:
+        x["unter"] = " · ".join(t for t in (art, ort) if t)
     return {"id": rid, "eltern": eltern, "ebene": ebene, "name": name, "href": href, "art": art, "ort": ort, "dot": dot,
             "typ": typ, **x}
 
@@ -73,7 +75,8 @@ def menue(pfad=""):
             g = gast.get((st["id"], x.get("vmid")))
             hw.append(_zeile(f"sv:{x['id']}", f"st:{st['id']}", 1, x["name"], f"/host/{x['id']}",
                              art=f"{g['typ']} {g['vmid']}" if g else "Docker", ort=x["host"],
-                             dot=("gruen" if not g or g["status"] == "running" else "grau"), typ="server", srv=x["id"]))
+                             dot=("gruen" if not g or g["status"] == "running" else "grau"), typ="server", srv=x["id"],
+                             kachel=("vm" if g and g["typ"] == "VM" else "lxc") if g else "docker"))
             instanz_zeilen(f"sv:{x['id']}", x["id"], 2)
             wo[x["id"]] = (st["name"], x["name"])
     anbieter = {}
@@ -86,7 +89,7 @@ def menue(pfad=""):
             d = p["data"]
             sid = d.get("server_id")
             hw.append(_zeile(f"cs:{p['id']}", f"cl:{k}", 1, p["name"], f"/projekt/{p['id']}", art=d.get("typ", ""), ort=d.get("ip", ""),
-                             dot="grau" if (d.get("angehalten") or d.get("pausiert")) else "gruen", typ="server"))
+                             dot="grau" if (d.get("angehalten") or d.get("pausiert")) else "gruen", typ="server", kachel="cloud"))
             if sid:
                 instanz_zeilen(f"cs:{p['id']}", sid, 2)
                 wo[sid] = (name, p["name"])
@@ -95,9 +98,9 @@ def menue(pfad=""):
         hw.append(_zeile("st:-", "", 0, "Ohne Standort", "", art="", ort=f"{len(ohne)} Server", typ="standort", ablage=""))
         for x in ohne:
             hw.append(_zeile(f"sv:{x['id']}", "st:-", 1, x["name"], f"/host/{x['id']}", art="Docker", ort=x["host"], dot="gruen",
-                             typ="server", srv=x["id"]))
+                             typ="server", srv=x["id"], kachel="docker"))
             instanz_zeilen(f"sv:{x['id']}", x["id"], 2)
-            wo[x["id"]] = ("ohne Standort", x["name"])
+            wo[x["id"]] = ("", x["name"])
 
     gruppen = {}
     for p in projekte:
@@ -116,10 +119,10 @@ def menue(pfad=""):
             orte = [(w, d[w]) for w in UMG if isinstance(d.get(w), dict) and d[w].get("server_id")]
             apps.append(_zeile(f"ap:{p['id']}", f"gr:{g}", 1, p["name"], f"/projekt/{p['id']}",
                                art="Büro" if d.get("kind") == "buero" else "App", ort=f"{len(orte)} Instanz" + ("en" if len(orte) != 1 else ""),
-                               dot="rot" if p["id"] in fehler else "gruen", typ="app"))
+                               dot="rot" if p["id"] in fehler else "gruen", typ="app", kachel="buero" if d.get("kind") == "buero" else "app"))
             for w, e in orte:
                 st, sv = wo.get(e["server_id"], ("?", "?"))
-                apps.append(_zeile(f"ai:{p['id']}:{w}", f"ap:{p['id']}", 2, f"{st} › {sv}", f"/instanz/{p['id']}/{w}", art=UMG[w],
+                apps.append(_zeile(f"ai:{p['id']}:{w}", f"ap:{p['id']}", 2, f"{st} › {sv}" if st else sv, f"/instanz/{p['id']}/{w}", art=UMG[w],
                                    ort=f":{e.get('host_port')}", typ="instanz", umg=w))
     # offen: die Vorfahren der aktuellen Seite (der Rest wie zuletzt im Browser)
     alle = {z["id"]: z for z in hw + apps}
