@@ -226,7 +226,7 @@ echo "${BRANCH} -> ${IMAGE}"
 def compose_template(p):
     env_keys = sorted(set((p.get("test") or {}).get("env") or {}) | set(p["prod"]["env"]))
     lines = [
-        "# Vorlage für Test- und Produktivserver.",
+        *GEN_KOPF.split("\n")[:1],
         "# Image und Umgebung trägt die Pipeline ein; HOST_PORT und die übrigen Variablen kommen aus dem Portainer-Stack.",
         "services:",
         "  app:",
@@ -254,11 +254,17 @@ NOTFALL_ZEILEN = [
 ]
 
 
+GEN_KOPF = "# Vorlage für Test- und Produktivserver.\n# Image und Umgebung trägt die Pipeline ein;"
+
+
 def eigene_vorlage(text):
-    """Ist die Compose-Vorlage im Repository von Hand gemacht (mehr als der eine Dienst „app“, z. B. Datenbank und Dienste)?
+    """Ist die Compose-Vorlage im Repository von Hand gemacht? Das ist sie, wenn sie nicht mit dem Kopf der Automatik beginnt
+    (z. B. network_mode: host, eigene Volumes) oder mehr als den einen Dienst „app“ hat (z. B. Datenbank und Dienste).
     Dann darf die Deploy-Automatik sie nicht durch ihre eigene ersetzen."""
     if not text:
         return False
+    if not text.startswith(GEN_KOPF):
+        return True
     teil = text.split("\nservices:", 1)[-1].split("\nvolumes:", 1)[0]
     dienste = re.findall(r"^  ([A-Za-z0-9_.-]+):\s*$", teil, flags=re.M)
     return any(d != "app" for d in dienste)
