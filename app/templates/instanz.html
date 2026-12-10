@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ p.name }} {{ umg }} – Deploy-Automatik{% endblock %}
-{% block content %}{% import "_freigabe.html" as F %}
+{% block content %}{% import "_freigabe.html" as F %}{% import "_kommentar.html" as K %}
 <div class="krumen">{% if srv %}<a href="/host/{{ srv.id }}">{{ srv.name }}</a> › {% endif %}<b>{{ p.name }} · {{ umg }}</b></div>
 <div class="row"><h1 style="margin:0">{{ p.name }} <span class="small muted">{{ umg }}</span></h1><span class="spacer"></span>
   {% for x in andere %}<a class="btn secondary" href="/instanz/{{ p.id }}/{{ x }}">↔ {{ UMG[x] }}</a>{% endfor %}
   <a class="btn" href="/projekt/{{ p.id }}">Projekt: Repository, Pipeline, Freigabe</a></div>
-<input class="appkom" data-kom data-pid="{{ p.id }}" data-w="{{ w }}" value="{{ e.kommentar or '' }}" placeholder="Kommentar zu dieser Instanz ({{ umg }}) …" maxlength="300">
+<div class="kom-zeile">{{ K.stift("inst:" ~ p.id ~ ":" ~ w, e.kommentar) }}</div>
 {% if d.kommentar %}<div class="small muted" style="margin-top:4px">App: {{ d.kommentar }}</div>{% endif %}
 
 <div style="margin-top:14px"></div>

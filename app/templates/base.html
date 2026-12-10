@@ -37,26 +37,36 @@ document.addEventListener('click', async (ev) => {
   const ziel = b.previousElementSibling;
   if (r.ok && ziel) { ziel.textContent = r.wert; ziel.classList.add('pw-offen'); b.remove(); } else if (ziel) ziel.textContent = r.text;
 });
-// Kommentare (App und Instanz getrennt): hineinklicken, schreiben, Enter oder Wegklicken speichert – mit Rückgängig im Hinweis
+// Kommentare mit Stift (ein Baustein: _kommentar.html): ✎ öffnet ein Feld, Enter oder Wegklicken speichert, Esc verwirft –
+// im Hinweis unten „Rückgängig“. Ziele: app:<pid> · inst:<pid>:<w> · srv:<id> · npm:<id> · st:<id>
 (() => {
-  const senden = async (pid, w, text) => (await fetch('/kommentar', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ pid, w, text }) })).json();
+  const senden = async (ziel, text) => (await fetch('/kommentar', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ ziel, text }) })).json();
   const hinweis = (txt, zurueck) => {
     document.querySelectorAll('.kom-hinweis').forEach(x => x.remove());
     const h = document.createElement('div'); h.className = 'kom-hinweis'; h.textContent = txt + ' ';
     if (zurueck) { const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary klein'; b.textContent = 'Rückgängig'; b.addEventListener('click', () => { zurueck(); h.remove(); }); h.append(b); }
     document.body.append(h); setTimeout(() => h.remove(), 8000);
   };
-  document.querySelectorAll('input[data-kom]').forEach(inp => {
-    let stand = inp.value;
-    const speichern = async () => {
-      if (inp.value.trim() === stand.trim()) return;
-      const r = await senden(+inp.dataset.pid, inp.dataset.w, inp.value);
-      if (!r.ok) { hinweis(r.text || 'Nicht gespeichert.'); inp.value = stand; return; }
-      const alt = r.alt; stand = inp.value = r.text; inp.title = r.text;
-      hinweis('Kommentar gespeichert.', async () => { await senden(+inp.dataset.pid, inp.dataset.w, alt); stand = inp.value = alt; inp.title = alt; });
+  const zeigen = (box, text) => { box.querySelector('.kom-t').textContent = text; box.querySelector('.stift').title = text ? 'Kommentar ändern' : 'Kommentar schreiben'; };
+  document.addEventListener('click', (e) => {
+    const st = e.target.closest('.kom .stift'); if (!st) return;
+    e.preventDefault(); e.stopPropagation();
+    const box = st.closest('.kom'), t = box.querySelector('.kom-t'), alt = t.textContent;
+    if (box.querySelector('input')) return;
+    const inp = document.createElement('input'); inp.value = alt; inp.maxLength = 300; inp.placeholder = 'Kommentar …';
+    t.hidden = true; st.hidden = true; box.prepend(inp); inp.focus();
+    let fertig = false;
+    const ende = async (speichern) => {
+      if (fertig) return; fertig = true;
+      const neu = inp.value.trim(); inp.remove(); t.hidden = false; st.hidden = false;
+      if (!speichern || neu === alt.trim()) return;
+      const r = await senden(box.dataset.kziel, neu);
+      if (!r.ok) { hinweis(r.text || 'Nicht gespeichert.'); return; }
+      zeigen(box, r.text);
+      hinweis('Kommentar gespeichert.', async () => { await senden(box.dataset.kziel, r.alt); zeigen(box, r.alt); });
     };
-    inp.addEventListener('change', speichern);
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } if (e.key === 'Escape') { inp.value = stand; inp.blur(); } });
+    inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ende(true); } if (ev.key === 'Escape') ende(false); });
+    inp.addEventListener('blur', () => ende(true));
   });
 })();
 // Menü: Rollposition bleibt beim Seitenwechsel stehen; Breite ziehbar; Server per Drag & Drop auf einen Standort.

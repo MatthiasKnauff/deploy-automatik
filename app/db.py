@@ -99,6 +99,10 @@ def init():
             c.execute("ALTER TABLE servers ADD COLUMN standort_id INTEGER")
         if "vmid" not in spalten:
             c.execute("ALTER TABLE servers ADD COLUMN vmid TEXT NOT NULL DEFAULT ''")
+        # ab 1.24.5: Kommentar je Docker-Server, Proxy Manager und Standort (Stift in den Listen)
+        for t in ("servers", "proxies", "standorte"):
+            if "kommentar" not in [r["name"] for r in c.execute(f"PRAGMA table_info({t})")]:
+                c.execute(f"ALTER TABLE {t} ADD COLUMN kommentar TEXT NOT NULL DEFAULT ''")
         # bisherigen einzelnen Proxy Manager (Einstellungen) als ersten Eintrag übernehmen
         if not c.execute("SELECT 1 FROM proxies LIMIT 1").fetchone():
             old = {r["key"]: r["value"] for r in c.execute(
@@ -243,6 +247,17 @@ def delete_proxy(pid):
     with connect() as c:
         c.execute("DELETE FROM proxies WHERE id=?", (pid,))
         c.execute("UPDATE servers SET npm_id=NULL WHERE npm_id=?", (pid,))
+
+
+def kommentar_setzen(tabelle, rid, text):
+    """Kommentar an einem Server, Proxy Manager oder Standort → alter Text."""
+    assert tabelle in ("servers", "proxies", "standorte")
+    with connect() as c:
+        r = c.execute(f"SELECT kommentar FROM {tabelle} WHERE id=?", (rid,)).fetchone()
+        if not r:
+            return None
+        c.execute(f"UPDATE {tabelle} SET kommentar=? WHERE id=?", (text, rid))
+    return r["kommentar"]
 
 
 def server_standort(sid, standort_id, vmid=""):

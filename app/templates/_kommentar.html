@@ -1,0 +1,2 @@
+{# Kommentar mit kleinem Stift – ein Baustein für alle Listen. ziel: app:<pid> · inst:<pid>:<w> · srv:<id> · npm:<id> · st:<id> #}
+{% macro stift(ziel, text) %}<span class="kom" data-kziel="{{ ziel }}"><span class="kom-t">{{ text or '' }}</span><button type="button" class="stift" title="Kommentar {{ 'ändern' if text else 'schreiben' }}" aria-label="Kommentar">✎</button></span>{% endmacro %}

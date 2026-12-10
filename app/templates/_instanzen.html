@@ -1,6 +1,7 @@
 {# Eine Tabelle für alle Instanz-Listen (Server, Standort, …): feste Spalten, Kommentar je Instanz direkt bearbeitbar.
    rows: aus baum.instanzen() – pid, w, name, umg, port, domain, fehler, kommentar, sid; SERVER = {sid: (Name, Adresse)} aus dem
    Kontext; mit_server = Spalte „Server“ (z. B. am Standort). #}
+{% import "_kommentar.html" as K %}
 {% macro instanz_tabelle(rows, SERVER, mit_server=False) %}
 <div class="tab-roll"><table class="inst">
   <colgroup><col class="c-app">{% if mit_server %}<col class="c-srv">{% endif %}<col class="c-umg"><col class="c-port"><col class="c-adr"><col></colgroup>
@@ -12,7 +13,7 @@
     <td><span class="umg umg-{{ i.w }}">{{ i.umg }}</span></td>
     <td class="r mono">{{ i.port }}</td>
     <td>{% if i.domain %}<a href="https://{{ i.domain }}" target="_blank" rel="noopener" title="{{ i.domain }}">{{ i.domain }} ↗</a>{% else %}<a href="http://{{ h }}:{{ i.port }}" target="_blank" rel="noopener">{{ h }}:{{ i.port }} ↗</a>{% endif %}</td>
-    <td class="kom"><input data-kom data-pid="{{ i.pid }}" data-w="{{ i.w }}" value="{{ i.kommentar }}" placeholder="Kommentar …" maxlength="300" title="{{ i.kommentar }}"></td></tr>
+    <td class="kom-zelle">{{ K.stift("inst:" ~ i.pid ~ ":" ~ i.w, i.kommentar) }}</td></tr>
   {% endfor %}
   </tbody>
 </table></div>

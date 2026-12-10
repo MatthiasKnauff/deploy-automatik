@@ -248,12 +248,6 @@ table.inst col.c-port { width: 64px; } table.inst col.c-adr { width: 26%; }
 table.inst td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 6px 8px; }
 table.inst .r { text-align: right; }
 .mono { font-family: ui-monospace, monospace; font-size: 13px; }
-td.kom { padding: 3px 6px !important; }
-input[data-kom] { width: 100%; font-size: 13.5px; border: 1px solid transparent; background: transparent; padding: 4px 6px; }
-input[data-kom]:hover { border-color: var(--line); background: #fff; }
-input[data-kom]:focus { background: #fff; }
-input[data-kom]::placeholder { color: #b4b6ba; }
-input.appkom { width: 340px; max-width: 100%; color: var(--muted); }
 .kom-hinweis { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1f2328; color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 13.5px; z-index: 50; display: flex; gap: 10px; align-items: center; }
 .zw { font-size: 12px; color: var(--muted); line-height: 1.35; margin: 2px 0 4px; font-weight: 400; }
 tr.komz td { padding-top: 0 !important; border-bottom: 1px solid var(--line); }
@@ -265,3 +259,12 @@ tr:has(+ tr.komz) td { border-bottom: 0; }
 .menue[data-sort="ort"] .s-app, .menue[data-sort="app"] .s-ort { display: none; }
 .nv-gn { flex: none; max-width: 60%; }
 .nv-gk { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Kommentar mit Stift (1.24.5) */
+.kom { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; font-size: 13px; color: var(--muted); }
+.kom-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kom .stift { background: none; border: 0; padding: 0 3px; color: #9aa1ad; font-size: 13px; line-height: 1; cursor: pointer; }
+.kom .stift:hover { color: var(--accent); }
+.kom input { font-size: 13px; padding: 3px 6px; width: 260px; max-width: 100%; }
+td.kom-zelle { overflow: hidden; }
+.kom-zeile { margin-top: 4px; }
+.ort-schild { display: inline-block; font-size: 11.5px; font-weight: 600; color: #3a4a63; background: #eef0f4; border-radius: 5px; padding: 0 7px; margin-left: 4px; white-space: nowrap; }

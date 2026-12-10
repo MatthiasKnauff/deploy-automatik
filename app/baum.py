@@ -306,26 +306,46 @@ def standort_loeschen(sid):
 @bp.post("/kommentar")
 @login_required
 def kommentar():
-    """{pid, w?, text}: ohne w der Kommentar der App, mit w der Kommentar der Instanz (Test/Produktiv/Partnerportal)."""
+    """{ziel, text}: app:<pid> · inst:<pid>:<umgebung> · srv:<id> · npm:<id> · st:<id> – gibt den alten Text fürs Rückgängig zurück."""
     j = request.get_json(force=True)
-    p = db.project(int(j.get("pid") or 0))
-    w = j.get("w") or ""
+    ziel = str(j.get("ziel") or "").split(":")
     text = " ".join(str(j.get("text") or "").split())[:300]
-    if not p or (w and (w not in UMG or not isinstance(p["data"].get(w), dict))):
+    alt = None
+    if ziel[0] in ("app", "inst") and len(ziel) >= 2 and ziel[1].isdigit():
+        p = db.project(int(ziel[1]))
+        w = ziel[2] if ziel[0] == "inst" and len(ziel) == 3 else ""
+        if p and (not w or (w in UMG and isinstance(p["data"].get(w), dict))):
+            d = p["data"]
+            if w:
+                alt = d[w].get("kommentar") or ""
+                e = {**d[w], "kommentar": text}
+                db.update_project_data(p["id"], **{w: e})
+            else:
+                alt = d.get("kommentar") or ""
+                db.update_project_data(p["id"], kommentar=text)
+    elif ziel[0] in ("srv", "npm", "st") and len(ziel) == 2 and ziel[1].isdigit():
+        alt = db.kommentar_setzen({"srv": "servers", "npm": "proxies", "st": "standorte"}[ziel[0]], int(ziel[1]), text)
+    if alt is None:
         return jsonify(ok=False, text="Nicht gefunden."), 404
-    d = p["data"]
-    if w:
-        alt = d[w].get("kommentar") or ""
-        e = dict(d[w])
-        if text:
-            e["kommentar"] = text
-        else:
-            e.pop("kommentar", None)
-        db.update_project_data(p["id"], **{w: e})
-    else:
-        alt = d.get("kommentar") or ""
-        db.update_project_data(p["id"], kommentar=text)
     return jsonify(ok=True, alt=alt, text=text)
+
+
+def orte():
+    """Wo jeder Docker-Server steht: {server_id: „Knauff · LXC 103“ | „Microsoft Azure“ | „ohne Standort“} – nur aus der Datenbank."""
+    st = {x["id"]: x for x in db.standorte()}
+    cloud_sid = {p["data"].get("server_id"): cloud.ANBIETER.get(p["data"].get("anbieter"), (None, p["data"].get("anbieter")))[1]
+                 for p in db.projects() if p["data"].get("kind") == "server" and not p["data"].get("geloescht")}
+    out = {}
+    for x in db.servers():
+        if x["id"] in cloud_sid:
+            out[x["id"]] = cloud_sid[x["id"]]
+        elif x.get("standort_id") in st:
+            s = st[x["standort_id"]]
+            g = next((g for g in s["gaeste"] if g["vmid"] == x.get("vmid")), None)
+            out[x["id"]] = s["name"] + (f" · {g['typ']} {g['vmid']}" if g else "")
+        else:
+            out[x["id"]] = "ohne Standort"
+    return out
 
 
 # ------------------------------------------------------------------ Server (Docker)

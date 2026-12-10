@@ -10,7 +10,7 @@
 {% macro pruefknopf(k) -%}
   <form method="post" action="/zugaenge/pruefen" style="display:inline"><input type="hidden" name="k" value="{{ k }}"><button class="secondary klein">Prüfen</button></form>
 {%- endmacro %}
-{% block content %}
+{% block content %}{% import "_kommentar.html" as K %}
 <div class="row"><h1 style="margin:0">Zugänge</h1><span class="spacer"></span>
   <a class="btn secondary" href="/assistent/cloud">Assistent Cloud &amp; DNS</a>
   <form method="post" action="/zugaenge/pruefen" style="display:inline"><button>Alle prüfen</button></form></div>
@@ -20,7 +20,7 @@
 <div class="panel" id="cloud">
   <h2>Cloud &amp; DNS</h2>
   <table class="zg">
-    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <colgroup><col style="width:250px"><col style="width:280px"><col><col style="width:280px"></colgroup>
     <tr><th>Anbieter</th><th>Stand</th><th>Beim Anbieter</th><th></th></tr>
     {% for z in cloud_z %}
     <tr id="{{ z.k }}"><td><strong>{{ z.name }}</strong><div class="small muted">{{ z.wozu }}</div></td>
@@ -45,7 +45,7 @@
 <div class="panel" id="azure">
   <h2>Microsoft Azure</h2>
   <table class="zg">
-    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <colgroup><col style="width:250px"><col style="width:280px"><col><col style="width:280px"></colgroup>
     <tr><td><strong>Microsoft Azure</strong><div class="small muted">Server, Firewall</div></td>
       <td>{% if not az.angemeldet %}<span class="dot grau"></span>nicht angemeldet
           {% elif az.fehler %}<span class="dot rot"></span>Störung<div class="small muted">{{ az.fehler }}</div>
@@ -132,7 +132,7 @@
 <div class="panel" id="github_token">
   <h2>GitHub</h2>
   <table class="zg">
-    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <colgroup><col style="width:250px"><col style="width:280px"><col><col style="width:280px"></colgroup>
     <tr><td><strong>GitHub</strong><div class="small muted">Repositories, Pipelines, Images</div></td>
       <td>{{ stand(gh.stand, gh.da) }}{% if gh.owner %}<div class="small muted">Besitzer der Repositories: {{ gh.owner }}</div>{% endif %}</td>
       <td class="small links">{% for t, u in gh.links %}<a href="{{ u }}" target="_blank" rel="noopener">{{ t }} ↗</a>{% endfor %}
@@ -151,7 +151,7 @@
 <div class="panel" id="gdrive">
   <h2>Google Drive <span class="small muted" style="font-weight:400">– Sicherungen der Server</span></h2>
   <table class="zg">
-    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <colgroup><col style="width:250px"><col style="width:280px"><col><col style="width:280px"></colgroup>
     <tr><td><strong>Google Drive</strong><div class="small muted">sieht nur, was es selbst anlegt</div></td>
       <td>{% if google.angemeldet and not google.fehler %}<span class="dot gruen"></span>angemeldet{% if google.email %} als {{ google.email }}{% endif %}
             <div class="small muted">Ordner „Deploy-Automatik Sicherungen“ · {{ google.anzahl }} Server-Ordner</div>
@@ -227,10 +227,11 @@
   <div class="row"><h2 style="margin:0">Docker-Server (Portainer)</h2><span class="spacer"></span><a class="btn secondary" href="/server/neu">Server hinzufügen</a></div>
   {% if servers %}
   <table class="zg" style="margin-top:8px">
-    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <colgroup><col style="width:250px"><col style="width:280px"><col><col style="width:280px"></colgroup>
     <tr><th>Name</th><th>Stand</th><th>Adressen</th><th></th></tr>
     {% for s in servers %}
-    <tr><td><strong>{{ s.name }}</strong><div class="small muted">Umgebung {{ s.endpoint_id }} · Proxy: {{ (pxs[s.npm_id].name if s.npm_id in pxs else (proxies[0].name ~ " (Standard)" if proxies else "–")) }}</div></td>
+    <tr><td><strong>{{ s.name }}</strong> <span class="ort-schild">{{ ORTE.get(s.id, '') }}</span>
+      <div>{{ K.stift("srv:" ~ s.id, s.kommentar) }}</div><div class="small muted">Umgebung {{ s.endpoint_id }} · Proxy: {{ (pxs[s.npm_id].name if s.npm_id in pxs else (proxies[0].name ~ " (Standard)" if proxies else "–")) }}</div></td>
       <td>{{ stand(s.stand) }}</td>
       <td class="small links"><a href="{{ s.url }}" target="_blank" rel="noopener">Portainer ↗</a><span class="muted">Ziel {{ s.host }}{% if s.public %} · öffentlich {{ s.public }}{% endif %}</span>
         {% set u = s.url.split('//')[-1].split('/')[0].split(':')[0] %}{% if u and u != s.host %}<div style="color:var(--err)">⚠ Portainer läuft auf {{ u }} – prüfen</div>{% endif %}</td>
@@ -244,10 +245,12 @@
   <div class="row"><h2 style="margin:0">Nginx Proxy Manager</h2><span class="spacer"></span><a class="btn secondary" href="/proxy/neu">Hinzufügen</a></div>
   {% if proxies %}
   <table class="zg" style="margin-top:8px">
-    <colgroup><col style="width:190px"><col style="width:300px"><col><col style="width:300px"></colgroup>
+    <colgroup><col style="width:250px"><col style="width:280px"><col><col style="width:280px"></colgroup>
     <tr><th>Name</th><th>Stand</th><th>Adresse</th><th></th></tr>
     {% for x in proxies %}
-    <tr><td><strong>{{ x.name }}</strong></td><td>{{ stand(x.stand) }}</td>
+    {% set ph = x.url.split('//')[-1].split('/')[0].split(':')[0] %}{% set auf = servers|selectattr('host', 'equalto', ph)|first %}
+    <tr><td><strong>{{ x.name }}</strong> <span class="ort-schild">{% if auf %}auf {{ auf.name }} · {{ ORTE.get(auf.id, '') }}{% else %}{{ ph }}{% endif %}</span>
+      <div>{{ K.stift("npm:" ~ x.id, x.kommentar) }}</div></td><td>{{ stand(x.stand) }}</td>
       <td class="small links"><a href="{{ x.url }}" target="_blank" rel="noopener">Proxy Manager ↗</a><span class="muted">{{ x.email }}</span></td>
       <td>{{ pruefknopf('proxy:' ~ x.id) }} <a class="btn secondary klein" href="/proxy/{{ x.id }}">Bearbeiten</a></td></tr>
     {% endfor %}

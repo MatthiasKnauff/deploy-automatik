@@ -961,7 +961,8 @@ app.register_blueprint(_baum.bp)
 def _menue():
     """Menü links: Hardware → Server → Instanzen, Apps & Büros, Konten – nur aus der Datenbank."""
     return {"MENUE": _baum.menue(request.path) if session.get("ok") else None,
-            "SERVER": {x["id"]: (x["name"], x["host"]) for x in db.servers()} if session.get("ok") else {}}
+            "SERVER": {x["id"]: (x["name"], x["host"]) for x in db.servers()} if session.get("ok") else {},
+            "ORTE": _baum.orte() if session.get("ok") else {}}
 @app.template_filter("datum")
 def _datum(ts):
     return time.strftime("%d.%m.%Y %H:%M", time.localtime(ts)) if ts else ""
