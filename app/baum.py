@@ -59,7 +59,7 @@ def menue():
     for k, lst in anbieter.items():
         hw.append({"art": "cloud", "id": k, "name": cloud.ANBIETER.get(k, (None, k))[1], "server": lst})
     ohne = [{"id": x["id"], "name": x["name"], "inst": inst.get(x["id"], [])} for x in servers
-            if not x.get("standort_id") and x["id"] not in cloud_sids]
+            if not x.get("standort_id") and x["id"] not in cloud_sids]   # auch ohne Proxmox-Zugang: per Drag & Drop auf den Standort
     gruppen = {}
     for p in db.projects():
         d = p["data"]
@@ -160,6 +160,36 @@ def standort_zuordnen(sid):
     if srv:
         db.server_standort(srv, sid if request.form.get("weg") != "1" else None, request.form.get("vmid", ""))
     return redirect(url_for("baum.standort", sid=sid))
+
+
+def _laut_proxmox(srv):
+    """Standort, an dem Proxmox diesen Server (über seine Adresse) kennt – oder None."""
+    for s in db.standorte():
+        g = next((g for g in s["gaeste"] if srv["host"] in g["ips"]), None)
+        if g:
+            return s, g
+    return None, None
+
+
+@bp.post("/menue/zuordnen")
+@login_required
+def menue_zuordnen():
+    """Drag & Drop im Menü: Server auf einen Standort (oder auf „Weitere Server“ = lösen). Widerspricht das dem, was Proxmox
+    über die Adresse des Servers meldet, wird es nicht gemacht (Entscheidung 10.12.2026) – Proxmox ist die Quelle."""
+    j = request.get_json(silent=True) or {}
+    srv = db.server(int(j.get("server") or 0))
+    ziel = int(j["standort"]) if j.get("standort") else None
+    if not srv:
+        return jsonify(ok=False, text="Server nicht gefunden.")
+    if any(p["data"].get("kind") == "server" and p["data"].get("server_id") == srv["id"] for p in db.projects()):
+        return jsonify(ok=False, text=f"{srv['name']} ist ein Cloud-Server – er steht immer bei seinem Anbieter.")
+    laut, gast = _laut_proxmox(srv)
+    if laut and laut["id"] != ziel:
+        return jsonify(ok=False, text=f"Laut Proxmox läuft {srv['name']} ({srv['host']}) auf „{laut['name']}“ ({gast['typ']} {gast['vmid']}) – "
+                                      "nicht verschoben. Stimmt die Adresse des Servers nicht, sie unter Konten → Docker-Server berichtigen.")
+    db.server_standort(srv["id"], ziel, gast["vmid"] if gast else "")
+    wohin = (db.standort(ziel) or {}).get("name") if ziel else "Weitere Server"
+    return jsonify(ok=True, text=f"{srv['name']} steht jetzt unter {wohin}.")
 
 
 @bp.post("/standort/<int:sid>/loeschen")

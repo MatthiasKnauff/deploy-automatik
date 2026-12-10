@@ -37,6 +37,21 @@ document.addEventListener('click', async (ev) => {
   const ziel = b.previousElementSibling;
   if (r.ok && ziel) { ziel.textContent = r.wert; ziel.classList.add('pw-offen'); b.remove(); } else if (ziel) ziel.textContent = r.text;
 });
+// Menü: Server per Drag & Drop auf einen Standort (oder auf „Weitere Server“) – der Server prüft gegen Proxmox
+(() => {
+  let srv = null;
+  document.querySelectorAll('.menue [data-srv]').forEach(el => el.addEventListener('dragstart', (e) => { srv = el.dataset.srv; e.dataTransfer.effectAllowed = 'move'; }));
+  document.querySelectorAll('.menue [data-ablage]').forEach(z => {
+    z.addEventListener('dragover', (e) => { if (srv) { e.preventDefault(); z.classList.add('ablage'); } });
+    z.addEventListener('dragleave', () => z.classList.remove('ablage'));
+    z.addEventListener('drop', async (e) => {
+      e.preventDefault(); z.classList.remove('ablage');
+      const r = await (await fetch('/menue/zuordnen', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ server: srv, standort: z.dataset.ablage }) })).json();
+      srv = null;
+      if (r.ok) location.reload(); else { const m = document.createElement('div'); m.className = 'flash fehler'; m.textContent = r.text; document.querySelector('main').prepend(m); }
+    });
+  });
+})();
 // Menü: auf-/zugeklappte Knoten merken (nur in diesem Browser)
 (() => {
   let zu = {}; try { zu = JSON.parse(localStorage.getItem('da.menue.zu') || '{}'); } catch (e) {}

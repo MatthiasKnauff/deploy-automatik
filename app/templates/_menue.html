@@ -7,14 +7,14 @@
   {% for h in MENUE.hw %}
     {% set hier = (h.art == 'standort' and pfad == '/standort/' ~ h.id) %}
     <details data-k="hw-{{ h.art }}-{{ h.id }}" open>
-      <summary class="mn {{ 'on' if hier }}">
+      <summary class="mn {{ 'on' if hier }}" {% if h.art == 'standort' %}data-ablage="{{ h.id }}"{% endif %}>
         {% if h.art == 'standort' %}<a href="/standort/{{ h.id }}"><span class="dot {{ 'rot' if h.fehler else 'gruen' }}"></span>{{ h.name }}</a><span class="k">Proxmox</span>
         {% else %}<span><span class="dot gruen"></span>{{ h.name }}</span><span class="k">Cloud</span>{% endif %}
       </summary>
       {% for s in h.server %}
         {% set ziel = ('/projekt/' ~ s.pid) if h.art == 'cloud' else ('/host/' ~ s.id) %}
         <details data-k="sv-{{ s.id or s.pid }}" {{ 'open data-hier' if pfad == ziel or ('/host/' ~ s.id) == pfad }}>
-          <summary class="mn l2 {{ 'on' if pfad == ziel or ('/host/' ~ s.id) == pfad }}"><a href="{{ ziel }}"><span class="dot {{ 'grau' if s.angehalten else 'gruen' }}"></span>{{ s.name }}</a><span class="k">{{ s.inst|length }}</span></summary>
+          <summary class="mn l2 {{ 'on' if pfad == ziel or ('/host/' ~ s.id) == pfad }}" {% if h.art == 'standort' %}draggable="true" data-srv="{{ s.id }}" title="Auf einen anderen Standort ziehen"{% endif %}><a href="{{ ziel }}"><span class="dot {{ 'grau' if s.angehalten else 'gruen' }}"></span>{{ s.name }}</a><span class="k">{{ s.inst|length }}</span></summary>
           {% for i in s.inst %}
             <a class="mn l3 {{ 'on' if pfad == '/instanz/' ~ i.pid ~ '/' ~ i.w }}" href="/instanz/{{ i.pid }}/{{ i.w }}"><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span>{{ i.name }} <span class="k">{{ i.umg }}</span></a>
           {% endfor %}
@@ -24,10 +24,10 @@
   {% endfor %}
   {% if MENUE.ohne %}
     <details data-k="hw-ohne" open>
-      <summary class="mn"><span>Weitere Server</span><span class="k">ohne Standort</span></summary>
+      <summary class="mn" data-ablage=""><span>Weitere Server</span><span class="k">auf einen Standort ziehen</span></summary>
       {% for s in MENUE.ohne %}
         <details data-k="sv-{{ s.id }}" {{ 'open data-hier' if pfad == '/host/' ~ s.id }}>
-          <summary class="mn l2 {{ 'on' if pfad == '/host/' ~ s.id }}"><a href="/host/{{ s.id }}"><span class="dot gruen"></span>{{ s.name }}</a><span class="k">{{ s.inst|length }}</span></summary>
+          <summary class="mn l2 {{ 'on' if pfad == '/host/' ~ s.id }}" draggable="true" data-srv="{{ s.id }}" title="Auf einen Standort ziehen"><a href="/host/{{ s.id }}"><span class="dot gruen"></span>{{ s.name }}</a><span class="k">{{ s.inst|length }}</span></summary>
           {% for i in s.inst %}
             <a class="mn l3 {{ 'on' if pfad == '/instanz/' ~ i.pid ~ '/' ~ i.w }}" href="/instanz/{{ i.pid }}/{{ i.w }}"><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span>{{ i.name }} <span class="k">{{ i.umg }}</span></a>
           {% endfor %}

@@ -189,3 +189,5 @@ table.zug td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-
 table.zug { width: 100%; border-collapse: collapse; }
 .krumen { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
 @media (max-width: 900px) { .schale { display: block; } .menue { width: auto; position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); } }
+.menue [data-srv] { cursor: grab; }
+.menue .ablage { outline: 2px dashed var(--accent); background: var(--accent-2); }
