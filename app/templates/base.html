@@ -37,26 +37,33 @@ document.addEventListener('click', async (ev) => {
   const ziel = b.previousElementSibling;
   if (r.ok && ziel) { ziel.textContent = r.wert; ziel.classList.add('pw-offen'); b.remove(); } else if (ziel) ziel.textContent = r.text;
 });
-// Menü: Server per Drag & Drop auf einen Standort (oder auf „Weitere Server“) – der Server prüft gegen Proxmox
+// Menü (Baumtabelle): Dreieck klappt, Klick auf den Namen öffnet die Seite. Offen bleibt, was du offen hattest (dieser Browser),
+// die Vorfahren der aktuellen Seite sind immer offen; die Rollposition des Menüs bleibt beim Seitenwechsel stehen.
 (() => {
-  let srv = null;
-  document.querySelectorAll('.menue [data-srv]').forEach(el => el.addEventListener('dragstart', (e) => { srv = el.dataset.srv; e.dataTransfer.effectAllowed = 'move'; }));
-  document.querySelectorAll('.menue [data-ablage]').forEach(z => {
-    z.addEventListener('dragover', (e) => { if (srv) { e.preventDefault(); z.classList.add('ablage'); } });
-    z.addEventListener('dragleave', () => z.classList.remove('ablage'));
-    z.addEventListener('drop', async (e) => {
-      e.preventDefault(); z.classList.remove('ablage');
-      const r = await (await fetch('/menue/zuordnen', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ server: srv, standort: z.dataset.ablage }) })).json();
-      srv = null;
-      if (r.ok) location.reload(); else { const m = document.createElement('div'); m.className = 'flash fehler'; m.textContent = r.text; document.querySelector('main').prepend(m); }
-    });
+  const m = document.getElementById('menue');
+  if (!m) return;
+  let zu = {}; try { zu = JSON.parse(localStorage.getItem('da.menue.zu2') || '{}'); } catch (e) {}
+  const zeilen = [...m.querySelectorAll('tr.mz')], nach = {};
+  zeilen.forEach(z => (nach[z.dataset.eltern] = nach[z.dataset.eltern] || []).push(z));
+  const auf = (z) => z.dataset.auf === '1';
+  const zeige = () => {
+    const sicht = (z) => { const e = z.dataset.eltern; if (!e) return true; const p = m.querySelector(`tr.mz[data-id="${CSS.escape(e)}"]`); return p ? auf(p) && sicht(p) : true; };
+    zeilen.forEach(z => { z.hidden = !sicht(z); });
+  };
+  zeilen.forEach(z => { if (z.hasAttribute('data-auf') && z.dataset.auf !== '1' && zu[z.dataset.id] === false) z.dataset.auf = '1';
+                        if (z.hasAttribute('data-auf') && z.dataset.auf !== '1' && zu[z.dataset.id] === undefined && z.classList.contains('e0')) z.dataset.auf = '1'; });
+  zeige();
+  m.addEventListener('click', (e) => {
+    const k = e.target.closest('.klapp:not(.leer)'); if (!k) return;
+    const z = k.closest('tr.mz'); z.dataset.auf = auf(z) ? '' : '1'; zu[z.dataset.id] = !auf(z);
+    try { localStorage.setItem('da.menue.zu2', JSON.stringify(zu)); } catch (e) {}
+    zeige();
   });
-})();
-// Menü: Breite ziehen wie die linke Seite im LV, gemerkt in diesem Browser; Doppelklick = Vorgabe
-(() => {
-  const m = document.getElementById('menue'), g = m && m.querySelector('.menue-griff');
-  if (!g) return;
-  const setze = (b) => { m.style.width = Math.max(260, Math.min(b, Math.round(innerWidth * 0.6))) + 'px'; };
+  try { const y = +sessionStorage.getItem('da.menue.y'); if (y) m.scrollTop = y; } catch (e) {}
+  addEventListener('pagehide', () => { try { sessionStorage.setItem('da.menue.y', m.scrollTop); } catch (e) {} });
+  // Breite ziehen, gemerkt; Doppelklick = Vorgabe
+  const g = m.querySelector('.menue-griff');
+  const setze = (b) => { m.style.width = Math.max(320, Math.min(b, Math.round(innerWidth * 0.6))) + 'px'; };
   try { const b = +localStorage.getItem('da.menue.breite'); if (b) setze(b); } catch (e) {}
   g.addEventListener('mousedown', (e) => {
     e.preventDefault(); const x0 = e.clientX, b0 = m.offsetWidth;
@@ -65,13 +72,18 @@ document.addEventListener('click', async (ev) => {
     addEventListener('mousemove', zieh); addEventListener('mouseup', los);
   });
   g.addEventListener('dblclick', () => { m.style.width = ''; try { localStorage.removeItem('da.menue.breite'); } catch (e) {} });
-})();
-// Menü: auf-/zugeklappte Knoten merken (nur in diesem Browser)
-(() => {
-  let zu = {}; try { zu = JSON.parse(localStorage.getItem('da.menue.zu') || '{}'); } catch (e) {}
-  document.querySelectorAll('.menue details[data-k]').forEach(d => {
-    if (!d.hasAttribute('data-hier') && zu[d.dataset.k] !== undefined) d.open = !zu[d.dataset.k];
-    d.addEventListener('toggle', () => { zu[d.dataset.k] = !d.open; try { localStorage.setItem('da.menue.zu', JSON.stringify(zu)); } catch (e) {} });
+  // Server per Drag & Drop auf einen Standort (bzw. „Ohne Standort“) – der Server prüft gegen Proxmox
+  let srv = null;
+  m.querySelectorAll('[data-srv]').forEach(el => el.addEventListener('dragstart', (e) => { srv = el.dataset.srv; e.dataTransfer.effectAllowed = 'move'; }));
+  m.querySelectorAll('[data-ablage]').forEach(z => {
+    z.addEventListener('dragover', (e) => { if (srv) { e.preventDefault(); z.classList.add('ablage'); } });
+    z.addEventListener('dragleave', () => z.classList.remove('ablage'));
+    z.addEventListener('drop', async (e) => {
+      e.preventDefault(); z.classList.remove('ablage');
+      const r = await (await fetch('/menue/zuordnen', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ server: srv, standort: z.dataset.ablage }) })).json();
+      srv = null;
+      if (r.ok) location.reload(); else { const f = document.createElement('div'); f.className = 'flash fehler'; f.textContent = r.text; document.querySelector('main').prepend(f); }
+    });
   });
 })();
 </script>

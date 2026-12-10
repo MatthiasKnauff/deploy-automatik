@@ -39,49 +39,101 @@ def instanzen():
     return out
 
 
-def menue():
-    """Baum fürs Menü – nur aus der Datenbank."""
+def _zeile(rid, eltern, ebene, name, href="", art="", ort="", dot="", typ="", **x):
+    return {"id": rid, "eltern": eltern, "ebene": ebene, "name": name, "href": href, "art": art, "ort": ort, "dot": dot,
+            "typ": typ, **x}
+
+
+def menue(pfad=""):
+    """Baum fürs Menü als Zeilen einer Baumtabelle (wie die linke Seite im LV) – nur aus der Datenbank.
+    Spalten: Name (eingerückt) · Art (Standort/LXC 103/VM/Cloud-Größe bzw. Umgebung) · Ort (Adresse bzw. Port) · Stand.
+    Zwei Bäume: „Hardware & Cloud“ (Standort › Server › Instanz) und „Apps & Büros“ (Ordner › App › Instanz mit ihrer Kette)."""
     inst = instanzen()
     servers = db.servers()
-    cloud_p = [p for p in db.projects() if p["data"].get("kind") == "server" and not p["data"].get("geloescht")]
+    projekte = db.projects()
+    cloud_p = [p for p in projekte if p["data"].get("kind") == "server" and not p["data"].get("geloescht")]
     cloud_sids = {p["data"].get("server_id") for p in cloud_p}
-    hw = []
-    for s in db.standorte():
-        srv = [x for x in servers if x.get("standort_id") == s["id"] and x["id"] not in cloud_sids]
-        hw.append({"art": "standort", "id": s["id"], "name": s["name"], "fehler": bool(s["fehler"]),
-                   "server": [{"id": x["id"], "name": x["name"], "vmid": x.get("vmid"), "inst": inst.get(x["id"], [])} for x in srv]})
+    standorte = db.standorte()
+    gast = {}
+    for st in standorte:
+        for g in st["gaeste"]:
+            gast[(st["id"], g["vmid"])] = g
+    hw, wo = [], {}
+
+    def instanz_zeilen(eltern, sid, ebene):
+        for i in inst.get(sid, []):
+            hw.append(_zeile(f"in:{i['pid']}:{i['w']}", eltern, ebene, i["name"], f"/instanz/{i['pid']}/{i['w']}", art=i["umg"],
+                             ort=f":{i['port']}", dot="rot" if i["fehler"] else "gruen", typ="instanz", umg=i["w"]))
+
+    for st in standorte:
+        srv = [x for x in servers if x.get("standort_id") == st["id"] and x["id"] not in cloud_sids]
+        hw.append(_zeile(f"st:{st['id']}", "", 0, st["name"], f"/standort/{st['id']}", art="Proxmox" if st["url"] else "Standort",
+                         ort=f"{len(srv)} Server", dot="rot" if st["fehler"] else "", typ="standort", ablage=st["id"]))
+        for x in srv:
+            g = gast.get((st["id"], x.get("vmid")))
+            hw.append(_zeile(f"sv:{x['id']}", f"st:{st['id']}", 1, x["name"], f"/host/{x['id']}",
+                             art=f"{g['typ']} {g['vmid']}" if g else "Docker", ort=x["host"],
+                             dot=("gruen" if not g or g["status"] == "running" else "grau"), typ="server", srv=x["id"]))
+            instanz_zeilen(f"sv:{x['id']}", x["id"], 2)
+            wo[x["id"]] = (st["name"], x["name"])
     anbieter = {}
     for p in cloud_p:
-        d = p["data"]
-        anbieter.setdefault(d.get("anbieter", "?"), []).append({"pid": p["id"], "name": p["name"], "id": d.get("server_id"),
-                                                                 "angehalten": bool(d.get("angehalten") or d.get("pausiert")),
-                                                                 "inst": inst.get(d.get("server_id"), [])})
+        anbieter.setdefault(p["data"].get("anbieter", "?"), []).append(p)
     for k, lst in anbieter.items():
-        hw.append({"art": "cloud", "id": k, "name": cloud.ANBIETER.get(k, (None, k))[1], "server": lst})
-    ohne = [{"id": x["id"], "name": x["name"], "inst": inst.get(x["id"], [])} for x in servers
-            if not x.get("standort_id") and x["id"] not in cloud_sids]   # auch ohne Proxmox-Zugang: per Drag & Drop auf den Standort
-    # wo jede Instanz liegt: Standort bzw. Cloud-Anbieter › Server
-    wo = {x["id"]: ((db.standort(x["standort_id"]) or {}).get("name") if x.get("standort_id") else None, x["name"]) for x in servers}
-    for p in cloud_p:
-        sid = p["data"].get("server_id")
-        if sid in wo:
-            wo[sid] = (cloud.ANBIETER.get(p["data"].get("anbieter"), (None, "Cloud"))[1], p["name"])
+        name = cloud.ANBIETER.get(k, (None, k))[1]
+        hw.append(_zeile(f"cl:{k}", "", 0, name, "", art="Cloud", ort=f"{len(lst)} Server", typ="standort"))
+        for p in lst:
+            d = p["data"]
+            sid = d.get("server_id")
+            hw.append(_zeile(f"cs:{p['id']}", f"cl:{k}", 1, p["name"], f"/projekt/{p['id']}", art=d.get("typ", ""), ort=d.get("ip", ""),
+                             dot="grau" if (d.get("angehalten") or d.get("pausiert")) else "gruen", typ="server"))
+            if sid:
+                instanz_zeilen(f"cs:{p['id']}", sid, 2)
+                wo[sid] = (name, p["name"])
+    ohne = [x for x in servers if not x.get("standort_id") and x["id"] not in cloud_sids]
+    if ohne:
+        hw.append(_zeile("st:-", "", 0, "Ohne Standort", "", art="", ort=f"{len(ohne)} Server", typ="standort", ablage=""))
+        for x in ohne:
+            hw.append(_zeile(f"sv:{x['id']}", "st:-", 1, x["name"], f"/host/{x['id']}", art="Docker", ort=x["host"], dot="gruen",
+                             typ="server", srv=x["id"]))
+            instanz_zeilen(f"sv:{x['id']}", x["id"], 2)
+            wo[x["id"]] = ("ohne Standort", x["name"])
+
     gruppen = {}
-    for p in db.projects():
+    for p in projekte:
         d = p["data"]
         if d.get("kind") == "server":
             continue
         g = "Büros mit dem Bauportal" if d.get("kind") == "buero" else ((d.get("ordner") or "").strip() or "Ohne Ordner")
-        orte = []
-        for w in UMG:
-            e = d.get(w)
-            if isinstance(e, dict) and e.get("server_id"):
-                st, sv = wo.get(e["server_id"], (None, "?"))
-                orte.append({"w": w, "umg": UMG[w], "standort": st or "ohne Standort", "server": sv, "port": e.get("host_port"),
-                             "sid": e["server_id"]})
-        gruppen.setdefault(g, []).append({"pid": p["id"], "name": p["name"], "orte": orte})
-    reihe = sorted(gruppen, key=lambda g: (g != "Büros mit dem Bauportal", g == "Ohne Ordner", g.lower()))
-    return {"hw": hw, "ohne": ohne, "apps": [(g, sorted(gruppen[g], key=lambda x: x["name"].lower())) for g in reihe]}
+        gruppen.setdefault(g, []).append(p)
+    apps = []
+    fehler = _fehler_pids()
+    for g in sorted(gruppen, key=lambda g: (g != "Büros mit dem Bauportal", g == "Ohne Ordner", g.lower())):
+        n = len(gruppen[g])
+        apps.append(_zeile(f"gr:{g}", "", 0, g, "", ort=f"{n} " + ("Büro" if g.startswith("Büros") else "App") + ("s" if n != 1 else ""), typ="gruppe"))
+        for p in sorted(gruppen[g], key=lambda p: p["name"].lower()):
+            d = p["data"]
+            orte = [(w, d[w]) for w in UMG if isinstance(d.get(w), dict) and d[w].get("server_id")]
+            apps.append(_zeile(f"ap:{p['id']}", f"gr:{g}", 1, p["name"], f"/projekt/{p['id']}",
+                               art="Büro" if d.get("kind") == "buero" else "App", ort=f"{len(orte)} Instanz" + ("en" if len(orte) != 1 else ""),
+                               dot="rot" if p["id"] in fehler else "gruen", typ="app"))
+            for w, e in orte:
+                st, sv = wo.get(e["server_id"], ("?", "?"))
+                apps.append(_zeile(f"ai:{p['id']}:{w}", f"ap:{p['id']}", 2, f"{st} › {sv}", f"/instanz/{p['id']}/{w}", art=UMG[w],
+                                   ort=f":{e.get('host_port')}", typ="instanz", umg=w))
+    # offen: die Vorfahren der aktuellen Seite (der Rest wie zuletzt im Browser)
+    alle = {z["id"]: z for z in hw + apps}
+    hier = {z["id"] for z in hw + apps if z["href"] and z["href"] == pfad}
+    offen = set()
+    for h in hier:
+        e = alle[h]["eltern"]
+        while e:
+            offen.add(e)
+            e = alle[e]["eltern"] if e in alle else ""
+    kinder = {z["eltern"] for z in hw + apps if z["eltern"]}
+    for z in hw + apps:
+        z["hier"], z["offen"], z["kinder"] = z["id"] in hier, z["id"] in offen, z["id"] in kinder
+    return {"hw": hw, "apps": apps}
 
 
 # ------------------------------------------------------------------ Kennwörter anzeigen (protokolliert)

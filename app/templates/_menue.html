@@ -1,65 +1,35 @@
-{# Menü links: Hardware & Cloud → Server → Instanzen · Apps & Büros · Konten (Mock Board 9) #}
-{% set pfad = request.path %}
+{# Menü links als Baumtabelle (wie die linke Seite im LV): Hardware & Cloud (Standort › Server › Instanz) · Apps & Büros · Konten #}
+{% macro baum(zeilen, titel, kopf_art, kopf_ort) %}
+<div class="mg">{{ titel }}</div>
+<table class="mbaum">
+  <colgroup><col><col style="width:96px"><col style="width:112px"></colgroup>
+  <tr class="mkopf"><th>Name</th><th>{{ kopf_art }}</th><th>{{ kopf_ort }}</th></tr>
+  {% for z in zeilen %}
+  <tr class="mz e{{ z.ebene }} t-{{ z.typ }} {{ 'hier' if z.hier }}" data-id="{{ z.id }}" data-eltern="{{ z.eltern }}"
+      {% if z.kinder %}data-auf="{{ 1 if z.offen else '' }}"{% endif %}
+      {% if z.srv %}draggable="true" data-srv="{{ z.srv }}" title="Auf einen anderen Standort ziehen"{% endif %}
+      {% if z.ablage is defined %}data-ablage="{{ z.ablage }}"{% endif %}>
+    <td class="mn">
+      <span class="ein" style="width:{{ z.ebene * 18 }}px"></span>
+      {% if z.kinder %}<button type="button" class="klapp" aria-label="auf/zu"></button>{% else %}<span class="klapp leer"></span>{% endif %}
+      <span class="ic ic-{{ z.typ }}"></span>
+      {% if z.dot %}<span class="dot {{ z.dot }}"></span>{% endif %}
+      {% if z.href %}<a href="{{ z.href }}">{{ z.name }}</a>{% else %}<span class="nm">{{ z.name }}</span>{% endif %}
+    </td>
+    <td class="ma">{% if z.umg %}<span class="umg umg-{{ z.umg }}">{{ z.art }}</span>{% else %}{{ z.art }}{% endif %}</td>
+    <td class="mo">{{ z.ort }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endmacro %}
 <aside class="menue" id="menue"><div class="menue-griff" title="Breite ziehen – Doppelklick: zurück"></div>
-  <a class="mn {{ 'on' if pfad == '/' }}" href="/">Übersicht <span class="k">Kosten · Störungen</span></a>
-
-  <div class="mg">Hardware &amp; Cloud</div>
-  {% for h in MENUE.hw %}
-    {% set hier = (h.art == 'standort' and pfad == '/standort/' ~ h.id) %}
-    <details data-k="hw-{{ h.art }}-{{ h.id }}" open>
-      <summary class="mn {{ 'on' if hier }}" {% if h.art == 'standort' %}data-ablage="{{ h.id }}"{% endif %}>
-        {% if h.art == 'standort' %}<a href="/standort/{{ h.id }}"><span class="dot {{ 'rot' if h.fehler else 'gruen' }}"></span>{{ h.name }}</a><span class="k">Proxmox</span>
-        {% else %}<span><span class="dot gruen"></span>{{ h.name }}</span><span class="k">Cloud</span>{% endif %}
-      </summary>
-      {% for s in h.server %}
-        {% set ziel = ('/projekt/' ~ s.pid) if h.art == 'cloud' else ('/host/' ~ s.id) %}
-        <details data-k="sv-{{ s.id or s.pid }}" {{ 'open data-hier' if pfad == ziel or ('/host/' ~ s.id) == pfad }}>
-          <summary class="mn l2 {{ 'on' if pfad == ziel or ('/host/' ~ s.id) == pfad }}" {% if h.art == 'standort' %}draggable="true" data-srv="{{ s.id }}" title="Auf einen anderen Standort ziehen"{% endif %}><a href="{{ ziel }}"><span class="dot {{ 'grau' if s.angehalten else 'gruen' }}"></span>{{ s.name }}</a><span class="k">{{ s.inst|length }}</span></summary>
-          {% for i in s.inst %}
-            <a class="mn l3 {{ 'on' if pfad == '/instanz/' ~ i.pid ~ '/' ~ i.w }}" href="/instanz/{{ i.pid }}/{{ i.w }}"><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span>{{ i.name }} <span class="k">{{ i.umg }} :{{ i.port }}</span></a>
-          {% endfor %}
-        </details>
-      {% endfor %}
-    </details>
-  {% endfor %}
-  {% if MENUE.ohne %}
-    <details data-k="hw-ohne" open>
-      <summary class="mn" data-ablage=""><span>Weitere Server</span><span class="k">auf einen Standort ziehen</span></summary>
-      {% for s in MENUE.ohne %}
-        <details data-k="sv-{{ s.id }}" {{ 'open data-hier' if pfad == '/host/' ~ s.id }}>
-          <summary class="mn l2 {{ 'on' if pfad == '/host/' ~ s.id }}" draggable="true" data-srv="{{ s.id }}" title="Auf einen Standort ziehen"><a href="/host/{{ s.id }}"><span class="dot gruen"></span>{{ s.name }}</a><span class="k">{{ s.inst|length }}</span></summary>
-          {% for i in s.inst %}
-            <a class="mn l3 {{ 'on' if pfad == '/instanz/' ~ i.pid ~ '/' ~ i.w }}" href="/instanz/{{ i.pid }}/{{ i.w }}"><span class="dot {{ 'rot' if i.fehler else 'gruen' }}"></span>{{ i.name }} <span class="k">{{ i.umg }} :{{ i.port }}</span></a>
-          {% endfor %}
-        </details>
-      {% endfor %}
-    </details>
-  {% endif %}
-  <a class="mn klein" href="/standort/neu">＋ Standort (Proxmox)</a>
-  <a class="mn klein" href="/server-vorbereiten">＋ Server vorbereiten</a>
-
-  <div class="mg">Apps &amp; Büros</div>
-  {% for g, lst in MENUE.apps %}
-    <details data-k="ap-{{ g }}" {{ 'open' if lst|selectattr('pid', 'equalto', (pfad.split('/')[2]|int if pfad.startswith('/projekt/') and pfad.split('/')[2].isdigit() else -1))|list }}>
-      <summary class="mn"><span>{{ g }}</span><span class="k">{{ lst|length }}</span></summary>
-      {% for a in lst %}
-        <details data-k="app-{{ a.pid }}" {{ 'open data-hier' if pfad == '/projekt/' ~ a.pid }}>
-          <summary class="mn l2 {{ 'on' if pfad == '/projekt/' ~ a.pid }}"><a href="/projekt/{{ a.pid }}">{{ a.name }}</a><span class="k">{{ a.orte|map(attribute='standort')|unique|join(' · ') }}</span></summary>
-          {% for o in a.orte %}
-            <a class="mn l3 kette {{ 'on' if pfad == '/instanz/' ~ a.pid ~ '/' ~ o.w }}" href="/instanz/{{ a.pid }}/{{ o.w }}">
-              <span class="umg">{{ o.umg }}</span><span class="glied">{{ o.standort }}</span>›<span class="glied">{{ o.server }}</span><span class="k">:{{ o.port }}</span></a>
-          {% endfor %}
-        </details>
-      {% endfor %}
-    </details>
-  {% endfor %}
-  <a class="mn klein" href="/neu">＋ Neues Projekt</a> <a class="mn klein" href="/buero/neu">＋ Neues Büro</a>
-
+  <a class="mlink {{ 'on' if request.path == '/' }}" href="/">Übersicht <span class="k">Kosten · Störungen</span></a>
+  {{ baum(MENUE.hw, 'Hardware & Cloud', 'Art', 'Adresse / Port') }}
+  <div class="mplus"><a href="/standort/neu">＋ Standort (Proxmox)</a><a href="/server-vorbereiten">＋ Server vorbereiten</a></div>
+  {{ baum(MENUE.apps, 'Apps & Büros', 'Umgebung', 'Port') }}
+  <div class="mplus"><a href="/neu">＋ Neues Projekt</a><a href="/buero/neu">＋ Neues Büro</a></div>
   <div class="mg">Konten</div>
-  <a class="mn {{ 'on' if pfad.startswith('/zugaenge') }}" href="/zugaenge#cloud">Cloud &amp; DNS</a>
-  <a class="mn" href="/zugaenge#azure">Microsoft Azure</a>
-  <a class="mn" href="/zugaenge#github_token">GitHub</a>
-  <a class="mn" href="/zugaenge#gdrive">Google Drive</a>
-  <a class="mn" href="/zugaenge#mail">Mailserver</a>
-  <a class="mn" href="/zugaenge#server">Docker-Server &amp; Proxy Manager</a>
+  {% for a, t in [('cloud', 'Cloud & DNS'), ('azure', 'Microsoft Azure'), ('github_token', 'GitHub'), ('gdrive', 'Google Drive'), ('mail', 'Mailserver'), ('server', 'Docker-Server & Proxy Manager')] %}
+  <a class="mlink" href="/zugaenge#{{ a }}">{{ t }}</a>
+  {% endfor %}
 </aside>
