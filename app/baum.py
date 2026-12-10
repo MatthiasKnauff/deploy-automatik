@@ -326,6 +326,8 @@ def instanz(pid, w):
     srv = db.server(e.get("server_id")) if e.get("server_id") else None
     px = db.proxy(d.get(f"{w}_proxy_npm")) if d.get(f"{w}_proxy_npm") else db.proxy_for_server(srv)
     andere = [x for x in UMG if x != w and isinstance(d.get(x), dict)]
+    from .main import _letzter_build, _links, _repo   # dieselbe Freigabe und derselbe Build wie auf der Projektseite
     return render_template("instanz.html", p=p, d=d, e=e, w=w, umg=UMG[w], srv=srv, px=px, andere=andere, UMG=UMG,
+                           links=_links(p), build=_letzter_build(*_repo(d)),
                            std=bool(e.get("std_user") and runner.std_user()), std_name=(runner.std_user() or ("", ""))[0],
                            start=bool(d.get("kind") == "buero" and buero.geheim(pid).get("start")), log=db.logs(pid, 30))

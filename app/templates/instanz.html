@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ p.name }} {{ umg }} – Deploy-Automatik{% endblock %}
-{% block content %}
+{% block content %}{% import "_freigabe.html" as F %}
 <div class="krumen">{% if srv %}<a href="/host/{{ srv.id }}">{{ srv.name }}</a> › {% endif %}<b>{{ p.name }} · {{ umg }}</b></div>
 <div class="row"><h1 style="margin:0">{{ p.name }} <span class="small muted">{{ umg }}</span></h1><span class="spacer"></span>
   {% for x in andere %}<a class="btn secondary" href="/instanz/{{ p.id }}/{{ x }}">↔ {{ UMG[x] }}</a>{% endfor %}
@@ -8,7 +8,9 @@
 <input class="appkom" data-kom data-pid="{{ p.id }}" data-w="{{ w }}" value="{{ e.kommentar or '' }}" placeholder="Kommentar zu dieser Instanz ({{ umg }}) …" maxlength="300">
 {% if d.kommentar %}<div class="small muted" style="margin-top:4px">App: {{ d.kommentar }}</div>{% endif %}
 
-<div class="panel" style="margin-top:14px">
+<div style="margin-top:14px"></div>
+{{ F.build_zeile(build) }}{{ F.freigabe(d, links) }}
+<div class="panel">
   <h2>Zugänge</h2>
   <table class="zug">
     <tr><td style="width:300px">App<div class="zw">Die App selbst im Browser. Das Kennwort rechts ist ein Konto IN der App – nicht Portainer oder Proxy.</div></td><td>{% if e.domain %}<a href="https://{{ e.domain }}" target="_blank" rel="noopener">https://{{ e.domain }} ↗</a>{% elif srv %}<a href="http://{{ srv.host }}:{{ e.host_port }}" target="_blank" rel="noopener">http://{{ srv.host }}:{{ e.host_port }} ↗</a>{% endif %}</td>

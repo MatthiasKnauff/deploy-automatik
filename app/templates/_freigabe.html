@@ -1,0 +1,19 @@
+{# Freigabe und letzter Build – ein Baustein für Projekt- und Instanzseite. Büros holen die Freigaben ihrer Quelle (bauportal-neu):
+   der Knopf gibt dort frei, das gilt für alle Büros mit dieser Quelle. #}
+{% macro build_zeile(build) %}{% if build %}
+<p class="small" style="margin:-4px 0 14px">Letzter Build:
+  <a class="build {{ build.status }}" href="{{ build.url }}" target="_blank" rel="noopener">{{ build.art }} {{ {'grün': '✓ grün', 'rot': '✗ rot', 'läuft': '◐ läuft'}[build.status] }}</a>
+  <span class="muted">· {{ build.titel }}{% if build.sha %} ({{ build.sha }}){% endif %} · <span data-zeit="{{ build.wann }}"></span></span></p>
+<script>document.querySelectorAll('[data-zeit]').forEach(e => { const d = new Date(e.dataset.zeit); if (!isNaN(d)) e.textContent = d.toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'}); });</script>
+{% endif %}{% endmacro %}
+{% macro freigabe(d, links) %}{% if links.release %}
+<div class="panel row">
+  <div>
+    <strong>Freigabe für den Produktivserver</strong><br>
+    <span class="muted small">Aktuell freigegeben: {{ links.current or 'noch nichts' }} · nächste Version: {{ links.next }}{% if d.kind == 'buero' %}
+      <br>Das Büro läuft mit den Freigaben von {{ d.owner }}/{{ d.quelle }} – eine Freigabe dort gilt für alle Büros mit dieser Quelle.{% endif %}</span>
+  </div>
+  <span class="spacer"></span>
+  <a class="btn" href="{{ links.release }}" target="_blank">{{ links.next }} freigeben</a>
+</div>
+{% endif %}{% endmacro %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block head %}{% if state[0] == 'läuft' %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block title %}{{ p.name }} – Deploy-Automatik{% endblock %}
-{% block content %}
+{% block content %}{% import "_freigabe.html" as F %}
 <div class="row" style="margin-bottom:8px">
   <h1 style="margin:0">{{ p.name }}</h1>
   <span class="badge {{ state[0] }}">{{ state[1] }}</span>
@@ -35,12 +35,7 @@
   {% endif %}{% endfor %}
 </div>
 
-{% if build %}
-<p class="small" style="margin:-8px 0 14px">Letzter Build:
-  <a class="build {{ build.status }}" href="{{ build.url }}" target="_blank" rel="noopener">{{ build.art }} {{ {'grün': '✓ grün', 'rot': '✗ rot', 'läuft': '◐ läuft'}[build.status] }}</a>
-  <span class="muted">· {{ build.titel }}{% if build.sha %} ({{ build.sha }}){% endif %} · <span data-zeit="{{ build.wann }}"></span></span></p>
-<script>document.querySelectorAll('[data-zeit]').forEach(e => { const d = new Date(e.dataset.zeit); if (!isNaN(d)) e.textContent = d.toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'}); });</script>
-{% endif %}
+{{ F.build_zeile(build) }}
 {% if start %}
 <div class="panel">
   <div class="row"><div><strong>Übergabe ans Büro</strong><br>
@@ -51,18 +46,7 @@
     <form method="post" action="/projekt/{{ p.id }}/gesehen"><button class="secondary">Gesehen – ausblenden</button></form></div>
 </div>
 {% endif %}
-{% if d.kind == 'buero' %}
-<p class="small muted" style="margin:-8px 0 14px">Läuft mit den Freigaben von {{ d.owner }}/{{ d.quelle }} – aktuell {{ links.current or '–' }}. Neue Versionen kommen mit deiner nächsten Freigabe des Bauportals.</p>
-{% elif links.release %}
-<div class="panel row">
-  <div>
-    <strong>Freigabe für den Produktivserver</strong><br>
-    <span class="muted small">Aktuell freigegeben: {{ links.current or 'noch nichts' }} · nächste Version: {{ links.next }}</span>
-  </div>
-  <span class="spacer"></span>
-  <a class="btn" href="{{ links.release }}" target="_blank">{{ links.next }} freigeben</a>
-</div>
-{% endif %}
+{{ F.freigabe(d, links) }}
 
 <div class="grid2">
   <div class="panel">
