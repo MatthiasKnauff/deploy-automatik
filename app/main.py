@@ -354,7 +354,7 @@ def _links(p):
             if px and d.get(f"{w}_proxy_id"):
                 links[f"{w}_proxy"] = f"{px['url'].rstrip('/')}/nginx/proxy"
                 links[f"{w}_proxy_name"] = px["name"]
-    if d.get("files_commit") or d.get("kind") == "buero":
+    if d.get("repo_url") or d.get("files_commit") or d.get("kind") == "buero":   # jedes Projekt mit eigenem Repository
         try:
             tag = GitHub(db.get_setting("github_token")).latest_version(*_repo(d))
         except Exception:  # noqa: BLE001

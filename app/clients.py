@@ -137,14 +137,26 @@ class GitHub:
         self._req("DELETE", f"{base}/container/{requests.utils.quote(package, safe='')}", ok=(204, 404))
 
     def latest_version(self, owner, name):
-        """Höchste Versionsnummer vX.Y.Z unter den Tags – so zählt auch die Pipeline (meta.sh).
-        Freigaben als Vorabversion oder nur als Tag werden damit genauso erkannt."""
-        tags = self._req("GET", f"/repos/{owner}/{name}/tags", params={"per_page": 100}).json()
-        best = None
-        for t in tags:
-            m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", t.get("name", ""))
-            if m and (best is None or tuple(map(int, m.groups())) > best[0]):
-                best = (tuple(map(int, m.groups())), t["name"])
+        """Höchste Versionsnummer vX.Y.Z unter allen Tags – so zählt auch die Pipeline (meta.sh).
+        Freigaben als Vorabversion oder nur als Tag werden damit genauso erkannt. Kalender-Versionen mit einem Jahr in der
+        Zukunft zählen nicht: ein vertippter Tag (v2028.11.228 statt v2026.11.228, Bauplattform 14.11.2026) hätte sonst die
+        ganze Zählung in das falsche Jahr gezogen – die Pipeline der Bauplattform überspringt solche Tags genauso."""
+        jahr = time.localtime().tm_year
+        best, seite = None, 1
+        while True:
+            tags = self._req("GET", f"/repos/{owner}/{name}/tags", params={"per_page": 100, "page": seite}).json()
+            for t in tags:
+                m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", t.get("name", ""))
+                if not m:
+                    continue
+                v = tuple(map(int, m.groups()))
+                if 2000 <= v[0] < 3000 and v[0] > jahr:
+                    continue
+                if best is None or v > best[0]:
+                    best = (v, t["name"])
+            if len(tags) < 100 or seite >= 20:
+                break
+            seite += 1
         return best[1] if best else None
 
     def latest_release(self, owner, name):
