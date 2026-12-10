@@ -13,7 +13,7 @@ MAX_ZIP = 50 * 1024 * 1024
 
 
 def read_zip(path_or_file):
-    """ZIP einlesen: gemeinsamen Oberordner abschneiden, Text als str, alles andere als bytes.
+    """ZIP einlesen: Programmordner = Ordner mit dem Dockerfile, Text als str, alles andere als bytes.
     Gibt (Dateien, Hinweise) zurück; ohne Dockerfile -> ValueError."""
     import zipfile
     try:
@@ -25,10 +25,20 @@ def read_zip(path_or_file):
         raise ValueError("Die ZIP ist leer.")
     if sum(z.getinfo(n).file_size for n in names) > MAX_ZIP:
         raise ValueError("Die ZIP ist entpackt größer als 50 MB.")
-    first = {n.split("/", 1)[0] for n in names}
-    prefix = (next(iter(first)) + "/") if len(first) == 1 and all("/" in n for n in names) else ""
+    # Programmordner = Ordner mit dem Dockerfile (der flachste); was außerhalb liegt (z. B. eine alte docker-compose.yml mit
+    # Kennwörtern neben dem Ordner), kommt nicht ins Repository
+    docker = sorted((n for n in names if n.rsplit("/", 1)[-1] == "Dockerfile" and not any(p in SKIP_DIRS for p in n.split("/")[:-1])),
+                    key=lambda n: n.count("/"))
+    if not docker:
+        raise ValueError("In der ZIP fehlt ein Dockerfile. Daraus baut die Pipeline das Image.")
+    if len(docker) > 1 and docker[0].count("/") == docker[1].count("/"):
+        raise ValueError("Die ZIP hat mehrere Dockerfiles auf gleicher Ebene – bitte nur den Ordner des Programms packen.")
+    prefix = docker[0][:-len("Dockerfile")]
+    aussen = [n for n in names if not n.startswith(prefix)]
     files, skipped = {}, 0
     for n in names:
+        if not n.startswith(prefix):
+            continue
         rel = n[len(prefix):]
         parts = rel.split("/")
         if ".." in parts or any(p in SKIP_DIRS for p in parts[:-1]) or parts[-1] in (".DS_Store", "Thumbs.db"):
@@ -39,9 +49,9 @@ def read_zip(path_or_file):
             files[rel] = raw.decode("utf-8")
         except UnicodeDecodeError:
             files[rel] = raw
-    if "Dockerfile" not in files:
-        raise ValueError("In der ZIP fehlt ein Dockerfile (im obersten Ordner). Daraus baut die Pipeline das Image.")
-    notes = [f"{len(files)} Dateien übernommen"] + ([f"{skipped} ausgelassen (z. B. node_modules, .git)"] if skipped else [])
+    notes = [f"{len(files)} Dateien aus „{prefix.rstrip('/') or 'oberster Ordner'}“ übernommen"] \
+        + ([f"{skipped} ausgelassen (z. B. node_modules, .git)"] if skipped else []) \
+        + ([f"außerhalb des Programmordners nicht übernommen: {', '.join(aussen[:5])}{' …' if len(aussen) > 5 else ''}"] if aussen else [])
     eigene = files.get(EIGENE_COMPOSE)
     if eigene is not None:
         if not isinstance(eigene, str) or "__IMAGE__" not in eigene:
