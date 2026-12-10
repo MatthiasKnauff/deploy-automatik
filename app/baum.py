@@ -48,6 +48,10 @@ def _monat_bisher(d):
     return sum(x["betrag"] for x in kosten.verlauf(d) if not x["vorschau"] and (x["tag"].year, x["tag"].month) == (heute.year, heute.month))
 
 
+def _tag(ts):
+    return dt.datetime.fromtimestamp(float(ts)).strftime("%d.%m.%Y")
+
+
 def _eur(x):
     return f"{x:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
 
@@ -69,7 +73,22 @@ def menue(pfad=""):
     inst = instanzen()
     servers = db.servers()
     projekte = db.projects()
-    cloud_p = [p for p in projekte if p["data"].get("kind") == "server" and not p["data"].get("geloescht")]
+    # Zustand je Server: gelöscht = rot, pausiert/angehalten = gelb – mit Erklärung beim Darüberfahren (auch an den Instanzen)
+    zust = {}
+    for p in projekte:
+        d = p["data"]
+        if d.get("kind") != "server" or not d.get("server_id"):
+            continue
+        if d.get("geloescht"):
+            zust[d["server_id"]] = ("weg", f"Cloud-Server gelöscht am {_tag(d['geloescht'])} – was hier lief, ist nicht mehr erreichbar")
+        elif d.get("pausiert"):
+            zust[d["server_id"]] = ("halt", f"Pausiert seit {_tag(d['pausiert'])}: gesichert und beim Anbieter gelöscht – „Fortsetzen“ stellt ihn wieder her")
+        elif d.get("angehalten"):
+            zust[d["server_id"]] = ("halt", "Bei Azure angehalten – Festplatte und IP bleiben, die Apps laufen nicht; „Starten“ weckt ihn auf")
+    vorhanden = {x["id"] for x in servers}
+    # gelöschte Cloud-Server nur zeigen, solange noch eine Instanz auf sie zeigt
+    cloud_p = [p for p in projekte if p["data"].get("kind") == "server"
+               and (not p["data"].get("geloescht") or p["data"].get("server_id") in inst)]
     cloud_sids = {p["data"].get("server_id") for p in cloud_p}
     standorte = db.standorte()
     gast = {}
@@ -79,10 +98,11 @@ def menue(pfad=""):
     hw, wo = [], {}
 
     def instanz_zeilen(eltern, sid, ebene):
+        z, tip = zust.get(sid, ("", ""))
         for i in inst.get(sid, []):
             hw.append(_zeile(f"in:{i['pid']}:{i['w']}", eltern, ebene, i["name"], f"/instanz/{i['pid']}/{i['w']}", art=i["umg"],
-                             ort=f":{i['port']}", dot="rot" if i["fehler"] else "gruen", typ="instanz", umg=i["w"],
-                             unter=i["kommentar"]))
+                             ort=f":{i['port']}", dot="rot" if i["fehler"] or z == "weg" else ("gelb" if z else "gruen"), typ="instanz", umg=i["w"],
+                             unter=i["kommentar"], z=z, tip=tip))
 
     for st in standorte:
         srv = [x for x in servers if x.get("standort_id") == st["id"] and x["id"] not in cloud_sids]
@@ -112,8 +132,9 @@ def menue(pfad=""):
             d = p["data"]
             sid = d.get("server_id")
             unter = " · ".join(t for t in ((d.get("typ") or "").removeprefix("Standard_"), d.get("ip", ""), f"{mon} {_eur(je[p['id']])}", gh_txt) if t)
+            z, tip = zust.get(sid, ("", ""))
             hw.append(_zeile(f"cs:{p['id']}", f"cl:{k}", 1, p["name"], f"/projekt/{p['id']}", art=d.get("typ", ""), ort=d.get("ip", ""), unter=unter,
-                             dot="grau" if (d.get("angehalten") or d.get("pausiert")) else "gruen", typ="server", kachel="cloud"))
+                             dot={"weg": "rot", "halt": "gelb"}.get(z, "gruen"), typ="server", kachel="cloud", z=z, tip=tip))
             if sid:
                 instanz_zeilen(f"cs:{p['id']}", sid, 2)
                 wo[sid] = (name, p["name"])
@@ -147,7 +168,9 @@ def menue(pfad=""):
                                unter=d.get("kommentar") or ("Büro" if d.get("kind") == "buero" else "App") + f" · {len(orte)} Instanz" + ("en" if len(orte) != 1 else "")))
             for w, e in orte:
                 st, sv = wo.get(e["server_id"], ("?", "?"))
-                apps.append(_zeile(f"ai:{p['id']}:{w}", f"ap:{p['id']}", 2, f"{st} › {sv}" if st else sv, f"/instanz/{p['id']}/{w}", art=UMG[w],
+                z, tip = zust.get(e["server_id"]) or (("", "") if e["server_id"] in vorhanden else
+                                                      ("weg", "Den Server dieser Instanz gibt es in der Automatik nicht mehr"))
+                apps.append(_zeile(f"ai:{p['id']}:{w}", f"ap:{p['id']}", 2, f"{st} › {sv}" if st else sv, f"/instanz/{p['id']}/{w}", art=UMG[w], z=z, tip=tip,
                                    ort=f":{e.get('host_port')}", typ="instanz", umg=w, unter=e.get("kommentar") or ""))
     leer = [z for z in hw if z["typ"] == "server" and not any(y["eltern"] == z["id"] for y in hw)]
     if leer:

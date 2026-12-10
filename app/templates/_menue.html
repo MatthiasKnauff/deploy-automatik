@@ -1,7 +1,7 @@
 {# Menü links im Stil der Navigation des Bauportals (z. B. Ausschreibung): Gruppenbalken · Einträge mit Symbolkachel ·
    darunter eingerückt die Instanzen. Ein Baum mit Umschalter „nach Ort“ (Standort › Server › Instanz) · „nach App“ (Ordner › App › Instanz, am Ende „Server ohne App“), dann Konten. #}
 {% macro eintrag(z) %}
-<div class="nv-e e{{ z.ebene }} t-{{ z.typ }} {{ 'hier' if z.hier }}" data-id="{{ z.id }}" data-eltern="{{ z.eltern }}"
+<div class="nv-e e{{ z.ebene }} t-{{ z.typ }} {{ 'hier' if z.hier }} {{ 'z-' ~ z.z if z.z }}" {% if z.tip %}title="{{ z.tip }}"{% endif %} data-id="{{ z.id }}" data-eltern="{{ z.eltern }}"
      {% if z.srv %}draggable="true" data-srv="{{ z.srv }}" title="Auf einen anderen Standort ziehen"{% endif %}>
   <a class="nv-a" href="{{ z.href or '#' }}">
     {% if z.ebene == 1 %}<span class="nv-k{{ ' k-' ~ z.kachel if z.kachel }}"></span>{% else %}<span class="nv-k2 k-{{ z.typ }}"></span>{% endif %}

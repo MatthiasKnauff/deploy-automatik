@@ -268,3 +268,9 @@ tr:has(+ tr.komz) td { border-bottom: 0; }
 td.kom-zelle { overflow: hidden; }
 .kom-zeile { margin-top: 4px; }
 .ort-schild { display: inline-block; font-size: 11.5px; font-weight: 600; color: #3a4a63; background: #eef0f4; border-radius: 5px; padding: 0 7px; margin-left: 4px; white-space: nowrap; }
+/* Zustand der Server im Menü: gelöscht rot, pausiert/angehalten gelb (Erklärung beim Darüberfahren) */
+.dot.gelb { background: #d9a400; }
+.nv-e.z-weg > .nv-a { background: #fbeceb; }
+.nv-e.z-weg .nv-n { color: var(--err); text-decoration: line-through; text-decoration-thickness: 1px; }
+.nv-e.z-halt > .nv-a { background: #fbf4dd; }
+.nv-e.z-halt .nv-n { color: #7a5c00; }
