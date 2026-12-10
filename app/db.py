@@ -249,6 +249,29 @@ def delete_proxy(pid):
         c.execute("UPDATE servers SET npm_id=NULL WHERE npm_id=?", (pid,))
 
 
+def umbenennen(pid, name):
+    """Projekt (Cloud-Server) umbenennen – mit seinem Docker-Server, seinem Proxy Manager („Proxy <Name>“) und den
+    Servernamen, die Instanzen anderer Projekte sich gemerkt haben."""
+    with connect() as c:
+        r = c.execute("SELECT name, data FROM projects WHERE id=?", (pid,)).fetchone()
+        alt, d = r["name"], json.loads(r["data"])
+        c.execute("UPDATE projects SET name=? WHERE id=?", (name, pid))
+        sid = d.get("server_id")
+        if sid:
+            c.execute("UPDATE servers SET name=? WHERE id=?", (name, sid))
+            for q in c.execute("SELECT id, data FROM projects").fetchall():
+                dq, neu = json.loads(q["data"]), False
+                for w in ("test", "prod", "partner"):
+                    e = dq.get(w)
+                    if isinstance(e, dict) and e.get("server_id") == sid and e.get("server_name") != name:
+                        e["server_name"], neu = name, True
+                if neu:
+                    c.execute("UPDATE projects SET data=? WHERE id=?", (json.dumps(dq), q["id"]))
+        if d.get("proxy_id"):
+            c.execute("UPDATE proxies SET name=? WHERE id=? AND name=?", (f"Proxy {name}", d["proxy_id"], f"Proxy {alt}"))
+    return alt
+
+
 def kommentar_setzen(tabelle, rid, text):
     """Kommentar an einem Server, Proxy Manager oder Standort → alter Text."""
     assert tabelle in ("servers", "proxies", "standorte")

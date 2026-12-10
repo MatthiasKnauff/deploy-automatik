@@ -329,6 +329,10 @@ class Azure:
     def _vm(self, rg):
         return f"{self._rg(rg)}/providers/Microsoft.Compute/virtualMachines/{rg[3:]}"
 
+    def umbenennen(self, cloud_id, name):
+        """Azure kann VMs und Ressourcengruppen nicht umbenennen – der neue Name steht nur in der Automatik."""
+        return False
+
     def anhalten(self, rg):
         self._req("POST", f"{self._vm(rg)}/deallocate?api-version={V['vm']}", ok=(200, 202))
 

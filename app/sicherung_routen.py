@@ -1,7 +1,9 @@
 """Oberfläche der Sicherung (GO 08.12.2026): Google Drive unter Zugänge, Seite „Sicherung“ je Server, Pausieren/Fortsetzen."""
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 
-from . import azure, azure_guthaben, db, gdrive, sicherung
+import re
+
+from . import azure, azure_guthaben, buero, db, gdrive, sicherung
 from .clients import ApiError
 from .main import login_required
 
@@ -145,6 +147,34 @@ def anhalten(pid):
         flash("Bei Azure angehalten – die VM kostet nichts mehr. „Starten“ holt sie mit gleicher IP zurück.", "ok")
     except ApiError as ex:
         flash(str(ex), "fehler")
+    return redirect(url_for("project", pid=pid))
+
+
+@bp.post("/projekt/<int:pid>/umbenennen")
+@login_required
+def umbenennen(pid):
+    """Cloud-Server umbenennen: in der Automatik (Projekt, Docker-Server, Proxy Manager) und – wo es geht – beim Anbieter
+    (Hetzner, DigitalOcean: als gültiger Hostname; Azure kann VMs nicht umbenennen)."""
+    p = db.project(pid)
+    name = " ".join(request.form.get("name", "").split())[:60]
+    if not p or p["data"].get("kind") != "server" or not name:
+        flash("Bitte einen Namen eintragen.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    if any(x["name"] == name and x["id"] != pid for x in db.projects()):
+        flash(f"„{name}“ gibt es schon.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    d = p["data"]
+    host = re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]", "-", name.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss"))).strip("-")[:63]
+    beim = ""
+    if d.get("cloud_id") and not d.get("geloescht"):
+        try:
+            beim = f" – bei {buero.cloud.ANBIETER[d['anbieter']][1]} heißt er jetzt „{host}“" \
+                if buero.api_fuer(d).umbenennen(d["cloud_id"], host) else " – bei Azure bleibt der alte Name (Azure kann VMs nicht umbenennen)"
+        except ApiError as ex:
+            flash(f"Beim Anbieter nicht umbenannt: {ex} – in der Automatik heißt er trotzdem „{name}“.", "fehler")
+    alt = db.umbenennen(pid, name)
+    db.add_log(pid, f"Umbenannt: „{alt}“ → „{name}“{beim}")
+    flash(f"Umbenannt in „{name}“{beim}.", "ok")
     return redirect(url_for("project", pid=pid))
 
 

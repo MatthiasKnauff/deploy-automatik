@@ -274,3 +274,8 @@ td.kom-zelle { overflow: hidden; }
 .nv-e.z-weg .nv-n { color: var(--err); text-decoration: line-through; text-decoration-thickness: 1px; }
 .nv-e.z-halt > .nv-a { background: #fbf4dd; }
 .nv-e.z-halt .nv-n { color: #7a5c00; }
+details.umb { display: inline-block; }
+details.umb > summary { list-style: none; cursor: pointer; color: #9aa1ad; font-size: 15px; padding: 0 4px; }
+details.umb > summary::-webkit-details-marker { display: none; }
+details.umb > summary:hover { color: var(--accent); }
+details.umb[open] { display: block; flex-basis: 100%; margin-top: 6px; }

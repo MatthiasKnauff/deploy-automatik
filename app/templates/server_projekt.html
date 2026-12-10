@@ -4,6 +4,12 @@
 {% block content %}
 <div class="row" style="margin-bottom:12px">
   <h1 style="margin:0">Server „{{ p.name }}“</h1>
+  <details class="umb"><summary class="stift" title="Umbenennen">✎</summary>
+    <form method="post" action="/projekt/{{ p.id }}/umbenennen" class="row">
+      <input name="name" value="{{ p.name }}" maxlength="60" style="width:220px" aria-label="Neuer Name">
+      <button class="klein">Umbenennen</button>
+      <span class="small muted">{% if d.anbieter == 'azure' %}nur in der Automatik – Azure kann VMs nicht umbenennen{% else %}auch beim Anbieter (als Hostname, z. B. „gk3-buero“){% endif %}</span>
+    </form></details>
   <span class="badge {{ state[0] }}">{{ 'gelöscht' if d.geloescht else state[1] }}</span>
   <span class="spacer"></span>
   {% if not d.geloescht %}{% for t, u in anbieter_links %}<a class="btn secondary" href="{{ u }}" target="_blank" rel="noopener">{{ t }} ↗</a>{% endfor %}{% endif %}

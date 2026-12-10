@@ -176,6 +176,11 @@ class Hetzner(_Api):
                     break
                 time.sleep(5)
 
+    def umbenennen(self, sid, name):
+        """Name des Servers bei Hetzner (gültiger Hostname, eindeutig im Projekt)."""
+        self._req("PUT", f"/servers/{sid}", json={"name": name})
+        return True
+
     # DNS (Hetzner Console, seit 11/2025 in der Cloud-API)
     def zonen(self):
         return [z["name"] for z in self._req("GET", "/zones", params={"per_page": 100}).json().get("zones", [])]
@@ -219,6 +224,10 @@ class DigitalOcean(_Api):
 
     def loeschen(self, sid, firewall_id=None):
         self._req("DELETE", f"/droplets/{sid}", ok=(200, 204, 404))
+
+    def umbenennen(self, sid, name):
+        self._req("POST", f"/droplets/{sid}/actions", json={"type": "rename", "name": name})
+        return True
 
 
 ANBIETER = {"hetzner": (Hetzner, "Hetzner Cloud", "hcloud_token"), "do": (DigitalOcean, "DigitalOcean", "do_token"),
