@@ -966,14 +966,6 @@ def _menue():
     return {"MENUE": _baum.menue(request.path) if session.get("ok") else None,
             "SERVER": {x["id"]: (x["name"], x["host"]) for x in db.servers()} if session.get("ok") else {},
             "ORTE": _baum.orte() if session.get("ok") else {}}
-@app.template_filter("webmin")
-def _webmin(url):
-    """Webmin läuft auf demselben Rechner wie Proxmox, Standardport 10000 (immer https)."""
-    from urllib.parse import urlparse
-    h = urlparse(url or "").hostname
-    return f"https://{h}:10000" if h else ""
-
-
 @app.template_filter("datum")
 def _datum(ts):
     return time.strftime("%d.%m.%Y %H:%M", time.localtime(ts)) if ts else ""

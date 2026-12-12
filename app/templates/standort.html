@@ -11,7 +11,6 @@
   <table class="zug" style="margin-top:8px">
     <tr><td style="width:300px">Proxmox<div class="zw">Oberfläche des Proxmox-Rechners: alle LXC und VMs dieses Standorts, Sicherungen, Konsole. Anmeldung mit deinem Proxmox-Konto.</div></td><td>{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }} ↗</a>{% else %}<span class="muted">keine Adresse</span>{% endif %}</td>
       <td style="width:300px" class="small">{% if s.token_id %}<div class="zw">Token, mit dem die Automatik stündlich nur liest, welche Server hier laufen:</div>API-Token <code>{{ s.token_id }}</code> hinterlegt{% else %}<span class="muted">kein Token – unten eintragen</span>{% endif %}</td></tr>
-    {% if s.url %}<tr><td>Webmin<div class="zw">Systemverwaltung des Proxmox-Rechners selbst (Dienste, Freigaben, Pakete, Benutzer) – Standardport 10000. Anmeldung mit dem Konto des Rechners (z. B. root).</div></td><td><a href="{{ s.url|webmin }}" target="_blank" rel="noopener">{{ s.url|webmin }} ↗</a></td><td></td></tr>{% endif %}
   </table>
   <div class="small {{ 'rot' if s.fehler else 'muted' }}" style="margin-top:8px">
     {% if s.fehler %}Zuletzt nicht gelesen: {{ s.fehler }}{% elif s.stand %}Eingelesen {{ s.stand|int|datum }} – {{ s.gaeste|length }} Gäste; liest stündlich von selbst nach.{% endif %}</div>
