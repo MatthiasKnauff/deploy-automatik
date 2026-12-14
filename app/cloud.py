@@ -163,7 +163,7 @@ class Hetzner(_Api):
                                                 "public_net": {"enable_ipv4": True, "enable_ipv6": True}}).json()
         return {"id": j["server"]["id"], "ip": j["server"]["public_net"]["ipv4"]["ip"]}
 
-    def server(self, sid):
+    def server(self, sid, firewall_id=None):
         r = self._req("GET", f"/servers/{sid}", ok=(200, 404))
         return r.json()["server"] if r.status_code == 200 else None
 
@@ -214,7 +214,7 @@ class DigitalOcean(_Api):
                                                  "user_data": user_data, "ipv6": True}).json()
         return {"id": j["droplet"]["id"], "ip": ""}
 
-    def server(self, sid):
+    def server(self, sid, firewall_id=None):
         r = self._req("GET", f"/droplets/{sid}", ok=(200, 404))
         if r.status_code != 200:
             return None

@@ -257,8 +257,19 @@ def cloud_loeschen(pid):
     if not p or request.form.get("bestaetigung", "").strip() != p["data"].get("name"):
         flash("Zum Löschen den Namen des Servers eintippen.", "fehler")
         return redirect(url_for("project", pid=pid))
+    sid = p["data"].get("server_id")
+    if sid and db.server(sid):   # sichern und beim Anbieter löschen dauert Minuten – Stand auf der Seite, Fehler per Mail
+        from . import sicherung
+        if sicherung.laeuft(sid):
+            flash("Auf diesem Server läuft gerade schon etwas – bitte warten.", "fehler")
+        else:
+            db.add_log(pid, "Löschen von Hand gestartet – erst sichern, dann beim Anbieter löschen")
+            sicherung.im_hintergrund(sid, "löschen", buero.server_loeschen, pid, "von Hand", True)
+            flash("Löschen läuft: erst sichern, dann beim Anbieter löschen (bei Azure bis zu 20 Minuten). "
+                  "Der Stand steht im Protokoll unten; ein Fehler kommt zusätzlich per Mail.", "ok")
+        return redirect(url_for("project", pid=pid))
     try:
-        buero.server_loeschen(pid, "von Hand")
+        buero.server_loeschen(pid, "von Hand", True)
         flash("Cloud-Server gelöscht – es fallen keine Kosten mehr an.", "ok")
     except ApiError as ex:
         flash(str(ex), "fehler")

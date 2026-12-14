@@ -80,7 +80,8 @@ def menue(pfad=""):
         if d.get("kind") != "server" or not d.get("server_id"):
             continue
         if d.get("geloescht"):
-            zust[d["server_id"]] = ("weg", f"Cloud-Server gelöscht am {_tag(d['geloescht'])} – was hier lief, ist nicht mehr erreichbar")
+            zust[d["server_id"]] = ("weg", f"Cloud-Server {'beim Anbieter ' if d.get('geloescht_extern') else ''}gelöscht am "
+                                           f"{_tag(d['geloescht'])} – was hier lief, ist nicht mehr erreichbar")
         elif d.get("pausiert"):
             zust[d["server_id"]] = ("halt", f"Pausiert seit {_tag(d['pausiert'])}: gesichert und beim Anbieter gelöscht – „Fortsetzen“ stellt ihn wieder her")
         elif d.get("angehalten"):

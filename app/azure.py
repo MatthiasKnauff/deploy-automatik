@@ -313,17 +313,38 @@ class Azure:
                 "networkProfile": {"networkInterfaces": [{"id": nic["id"]}]}}}, warten=False)
         return {"id": rg, "ip": ip["properties"].get("ipAddress", "")}
 
-    def server(self, rg):
-        r = self._req("GET", f"{self._rg(rg)}/providers/Microsoft.Network/publicIPAddresses/{rg[3:]}-ip?api-version={V['net']}", ok=(200, 404))
-        if r.status_code != 200:
+    def server(self, rg, firewall_id=None):
+        """VM mit fester IP – None, wenn die VM (oder ihre Ressourcengruppe) bei Azure nicht mehr existiert.
+        Abonnement aus der Firewall-Kennung des Servers: es muss nicht das sein, das gerade unter Zugänge gewählt ist."""
+        basis = (f"/subscriptions/{firewall_id.split('/')[2]}/resourceGroups/{rg}"
+                 if firewall_id and firewall_id.startswith("/subscriptions/") else self._rg(rg))
+        vm = self._req("GET", f"{basis}/providers/Microsoft.Compute/virtualMachines/{rg[3:]}?$expand=instanceView&api-version={V['vm']}",
+                       ok=(200, 404))
+        if vm.status_code != 200:
             return None
-        return {"status": "", "public_net": {"ipv4": {"ip": r.json()["properties"].get("ipAddress", "")}}}
+        zust = next((x["code"].split("/")[1] for x in vm.json().get("properties", {}).get("instanceView", {}).get("statuses", [])
+                     if x.get("code", "").startswith("PowerState/")), "")
+        r = self._req("GET", f"{basis}/providers/Microsoft.Network/publicIPAddresses/{rg[3:]}-ip?api-version={V['net']}", ok=(200, 404))
+        ip = r.json()["properties"].get("ipAddress", "") if r.status_code == 200 else ""
+        return {"status": zust, "public_net": {"ipv4": {"ip": ip}}}
 
     def loeschen(self, rg, firewall_id=None):
-        """Die ganze Ressourcengruppe – VM, Platte, IP, Netz und Firewall gehen zusammen."""
-        rg = rg or (firewall_id.split("/resourceGroups/")[1].split("/")[0] if firewall_id else None)
-        if rg:
-            self._req("DELETE", f"{self._rg(rg)}?api-version={V['res']}", ok=(200, 202, 204, 404))
+        """Die ganze Ressourcengruppe – VM, Platte, IP, Netz und Firewall gehen zusammen. Im Abonnement des Servers (aus der
+        Firewall-Kennung), nicht im gerade gewählten – sonst antwortete Azure „nicht gefunden“ und nichts wäre gelöscht.
+        Azure löscht im Hintergrund: erst fertig, wenn die Gruppe wirklich weg ist."""
+        if not rg and firewall_id:
+            rg = firewall_id.split("/resourceGroups/")[1].split("/")[0]
+        if not rg:
+            return
+        pfad = (f"/subscriptions/{firewall_id.split('/')[2]}/resourceGroups/{rg}"
+                if firewall_id and firewall_id.startswith("/subscriptions/") else self._rg(rg)) + f"?api-version={V['res']}"
+        self._req("DELETE", pfad, ok=(200, 202, 204, 404))
+        ende = time.time() + 1200
+        while time.time() < ende:
+            if self._req("GET", pfad, ok=(200, 404)).status_code == 404:
+                return
+            time.sleep(10)
+        raise ApiError(f"Azure: Ressourcengruppe {rg} ist nach 20 Minuten noch nicht gelöscht – im Azure-Portal nachsehen")
 
     # Anhalten / Starten (Pausieren „bei Azure“)
     def _vm(self, rg):

@@ -326,14 +326,15 @@ def step_sv_eintragen(c):
 
 
 # ======================================================= Kostendeckel
-def server_loeschen(pid, grund):
-    """Vor dem Löschen sichern (GO 08.12.2026) – geht die Sicherung nicht, wird NICHT gelöscht (Mail). Ohne Google Drive wie bisher."""
+def server_loeschen(pid, grund, hand=False):
+    """Vor dem Löschen sichern (GO 08.12.2026) – geht die Sicherung nicht, wird NICHT gelöscht (Mail; von Hand: Fehler).
+    Ohne Google Drive wie bisher. Gelöscht heißt erst gelöscht, wenn der Anbieter den Server nicht mehr kennt."""
     from . import gdrive, sicherung
     c = runner.Ctx(pid)
     if c.p.get("geloescht") or not c.p.get("cloud_id"):
         return
     if gdrive.angemeldet() and c.p.get("server_id") and db.server(c.p["server_id"]):
-        if time.time() - (c.p.get("sicherung_fehler") or 0) < 3600:
+        if not hand and time.time() - (c.p.get("sicherung_fehler") or 0) < 3600:
             return   # nach einer gescheiterten Sicherung erst in einer Stunde wieder versuchen (jeder Versuch hält die Container an)
         try:
             if c.p.get("angehalten"):   # angehaltene Azure-VM: erst starten, sonst ist nichts zu sichern
@@ -341,11 +342,14 @@ def server_loeschen(pid, grund):
                 c = runner.Ctx(pid)
                 srv = db.server(c.p["server_id"])
                 cloud.warten_bis(lambda: Portainer(srv["url"], srv["api_key"], srv["verify_tls"]).version(), 900)
-            sicherung._belegen(c.p["server_id"], "sichern")
+            selbst = sicherung.laeuft(c.p["server_id"]) != "löschen"   # von Hand: der Server ist schon fürs Löschen belegt
+            if selbst:
+                sicherung._belegen(c.p["server_id"], "sichern")
             try:
                 g = sicherung.sichern(c.p["server_id"], "vor-dem-loeschen")
             finally:
-                sicherung._laeuft.pop(c.p["server_id"], None)
+                if selbst:
+                    sicherung._laeuft.pop(c.p["server_id"], None)
             c.log(f"✓ Vor dem Löschen gesichert ({g / 1e9:.2f} GB auf Google Drive)")
         except ApiError as ex:
             c.log(f"✗ Sicherung vor dem Löschen fehlgeschlagen – Server bleibt: {ex}")
@@ -353,10 +357,20 @@ def server_loeschen(pid, grund):
                 melden.melden("zugang", f"Server „{c.p['name']}“ NICHT gelöscht", f"Die Kostensperre wollte löschen ({grund}), "
                               f"aber die Sicherung ging nicht: {ex}\nDer Server läuft weiter und kostet weiter.")
             c.save(sicherung_fehler=time.time())
+            if hand:
+                raise ApiError(f"Nicht gelöscht – die Sicherung vorher ging nicht: {ex}")
             return
     else:
         c.log("Ohne Sicherung gelöscht – Google Drive ist unter Zugänge nicht angemeldet")
-    _anbieter(c).loeschen(c.p["cloud_id"], c.p.get("firewall_id"))
+    api = _anbieter(c)
+    api.loeschen(c.p["cloud_id"], c.p.get("firewall_id"))
+    ende = time.time() + 300
+    while api.server(c.p["cloud_id"], c.p.get("firewall_id")) is not None:   # Hetzner und DigitalOcean löschen im Hintergrund
+        if time.time() > ende:
+            c.log("✗ Löschen beauftragt, aber der Server ist beim Anbieter nach 5 Minuten noch da – nicht als gelöscht eingetragen")
+            raise ApiError("Der Anbieter hat das Löschen angenommen, der Server ist aber nach 5 Minuten noch da. "
+                           "Bitte beim Anbieter nachsehen; die Automatik prüft stündlich erneut.")
+        time.sleep(10)
     c.save(geloescht=time.time())
     c.log(f"✓ Cloud-Server gelöscht ({grund}) – Kosten bis dahin etwa {kostenrechnung.bisher(c.p):.2f} € brutto")
     melden.melden("geloescht", f"Server „{c.p['name']}“ gelöscht",
@@ -418,6 +432,31 @@ def _zugaenge_pruefen():
         db.set_setting(f"zugang_gestoert_{art}", fehler)
 
 
+def _vorhanden_pruefen():
+    """Stündlich: gibt es die Cloud-Server beim Anbieter noch? Von außen gelöscht (z. B. im Azure-Portal) → als gelöscht
+    eintragen und einmal melden. Nur eine klare Antwort „nicht vorhanden“ (404) zählt – ist der Anbieter nicht erreichbar
+    oder der Zugang gestört, bleibt alles, wie es ist (das meldet _zugaenge_pruefen)."""
+    from . import sicherung
+    for p in db.projects():
+        d = p["data"]
+        if d.get("kind") != "server" or not d.get("cloud_id") or d.get("geloescht") or d.get("anbieter") not in cloud.ANBIETER:
+            continue
+        if d.get("server_id") and sicherung.laeuft(d["server_id"]):   # pausieren, neu anlegen, löschen: gerade gewollt weg
+            continue
+        try:
+            da = api_fuer(d).server(d["cloud_id"], d.get("firewall_id"))
+        except ApiError:
+            continue
+        if da is not None:
+            continue
+        db.update_project_data(p["id"], geloescht=time.time(), geloescht_extern=True)
+        name = cloud.ANBIETER[d["anbieter"]][1]
+        db.add_log(p["id"], f"✗ Server bei {name} nicht mehr vorhanden – von außen gelöscht, hier als gelöscht eingetragen")
+        melden.melden("geloescht", f"Server „{p['name']}“ gibt es nicht mehr",
+                      f"Cloud-Server „{p['name']}“ ist bei {name} nicht mehr vorhanden (außerhalb der Deploy-Automatik gelöscht). "
+                      "Die Automatik führt ihn jetzt als gelöscht; Apps darauf sind nicht mehr erreichbar.")
+
+
 def firewall_nachziehen():
     """Ändert sich die öffentliche Adresse der Automatik (z. B. Zwangstrennung am Anschluss), sperren die Cloud-Firewalls sie aus
     Portainer (9443) und Proxy-Manager-Verwaltung (81) aus. Daher: eigene Adresse prüfen und frei_ips[0] (die der Automatik)
@@ -451,6 +490,7 @@ def waechter(intervall=60):
             try:
                 if n % max(1, 3600 // intervall) == 0:
                     _zugaenge_pruefen()
+                    _vorhanden_pruefen()
                     azure_guthaben.waechter_schritt()
                     proxmox.alle_einlesen()
                 if n % max(1, 300 // intervall) == 0:
