@@ -187,7 +187,8 @@ def _redeploy(c, which, env):
 
 
 def step_check(c):
-    problems = []
+    from . import buero
+    problems, weg, zs = [], set(), {}
     login, _ = c.gh.user()
     is_self = c.p.get("kind") == "self"
     if c.gh.repo(c.owner, c.slug):
@@ -195,6 +196,12 @@ def step_check(c):
     for which in _which(c):
         label = "Testserver" if which == "test" else "Produktivserver"
         e, srv = c.env(which)
+        sid = e["server_id"]   # zuerst den Stand des Servers, sonst käme nur der Zeitablauf von Portainer
+        z = zs[sid] if sid in zs else zs.setdefault(sid, buero.zustand(sid) if srv else None)
+        if z:
+            weg.add(which)
+            problems.append(f"{label}: {z}")
+            continue
         try:
             pt = c.portainer(srv)
             ep = srv["endpoint_id"]
@@ -216,7 +223,7 @@ def step_check(c):
             problems.append("Test und Produktiv laufen auf demselben Server mit demselben Port.")
     for w in _which(c):
         e, srv = c.env(w)
-        if not e.get("domain"):
+        if not e.get("domain") or w in weg:
             continue
         try:
             if c.npm(srv).find_host(e["domain"]):

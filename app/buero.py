@@ -145,10 +145,15 @@ def dateiserver_schritte(c_p, tunnel):
 
 
 def step_pruefen(c):
-    probleme = []
+    probleme, zs = [], {}
     for w in runner._which(c):
         label = "Test" if w == "test" else "Produktiv"
         e, srv = c.env(w)
+        sid = e["server_id"]   # zuerst den Stand des Servers, sonst käme nur der Zeitablauf von Portainer
+        z = zs[sid] if sid in zs else zs.setdefault(sid, zustand(sid) if srv else None)
+        if z:
+            probleme.append(f"{label}: {z}")
+            continue
         try:
             pt, ep = c.portainer(srv), srv["endpoint_id"]
             if pt.find_stack(e["stack_name"], ep) and not c.p.get(f"{w}_stack_id"):
@@ -432,10 +437,33 @@ def _zugaenge_pruefen():
         db.set_setting(f"zugang_gestoert_{art}", fehler)
 
 
+def vorhanden(pid):
+    """Gibt es den Cloud-Server beim Anbieter noch? → (True | False | None, Text). Merkt das Ergebnis am Server (geprueft).
+    Nur eine klare Antwort „nicht vorhanden“ zählt als weg – dann als gelöscht eintragen, austragen und einmal melden.
+    Ist der Anbieter nicht erreichbar oder der Zugang gestört, bleibt alles, wie es ist (None mit dem Grund)."""
+    c = runner.Ctx(pid)
+    d, name = c.p, cloud.ANBIETER[c.p["anbieter"]][1]
+    try:
+        da = api_fuer(d).server(d["cloud_id"], d.get("firewall_id"))
+    except ApiError as ex:
+        c.save(geprueft={"ts": time.time(), "ok": None, "text": f"Prüfung bei {name} ging nicht: {ex}"})
+        return None, f"bei {name} nicht prüfbar: {ex}"
+    if da is not None:
+        st = da.get("status") or ""
+        text = f"bei {name} vorhanden" + (f" ({st})" if st else "")
+        c.save(geprueft={"ts": time.time(), "ok": True, "text": text})
+        return True, text
+    c.save(geloescht=time.time(), geloescht_extern=True, geprueft={"ts": time.time(), "ok": False, "text": f"bei {name} nicht mehr vorhanden"})
+    c.log(f"✗ Server bei {name} nicht mehr vorhanden – von außen gelöscht, hier als gelöscht eingetragen")
+    melden.melden("geloescht", f"Server „{c.project['name']}“ gibt es nicht mehr",
+                  f"Cloud-Server „{c.project['name']}“ ist bei {name} nicht mehr vorhanden (außerhalb der Deploy-Automatik gelöscht). "
+                  "Die Automatik führt ihn jetzt als gelöscht; Apps darauf sind nicht mehr erreichbar.")
+    eintraege_weg(c)
+    return False, f"gibt es bei {name} nicht mehr – jetzt als gelöscht eingetragen"
+
+
 def _vorhanden_pruefen():
-    """Stündlich: gibt es die Cloud-Server beim Anbieter noch? Von außen gelöscht (z. B. im Azure-Portal) → als gelöscht
-    eintragen und einmal melden. Nur eine klare Antwort „nicht vorhanden“ (404) zählt – ist der Anbieter nicht erreichbar
-    oder der Zugang gestört, bleibt alles, wie es ist (das meldet _zugaenge_pruefen)."""
+    """Stündlich: gibt es die Cloud-Server beim Anbieter noch?"""
     from . import sicherung
     for p in db.projects():
         d = p["data"]
@@ -443,18 +471,26 @@ def _vorhanden_pruefen():
             continue
         if d.get("server_id") and sicherung.laeuft(d["server_id"]):   # pausieren, neu anlegen, löschen: gerade gewollt weg
             continue
-        try:
-            da = api_fuer(d).server(d["cloud_id"], d.get("firewall_id"))
-        except ApiError:
-            continue
-        if da is not None:
-            continue
-        db.update_project_data(p["id"], geloescht=time.time(), geloescht_extern=True)
-        name = cloud.ANBIETER[d["anbieter"]][1]
-        db.add_log(p["id"], f"✗ Server bei {name} nicht mehr vorhanden – von außen gelöscht, hier als gelöscht eingetragen")
-        melden.melden("geloescht", f"Server „{p['name']}“ gibt es nicht mehr",
-                      f"Cloud-Server „{p['name']}“ ist bei {name} nicht mehr vorhanden (außerhalb der Deploy-Automatik gelöscht). "
-                      "Die Automatik führt ihn jetzt als gelöscht; Apps darauf sind nicht mehr erreichbar.")
+        vorhanden(p["id"])
+
+
+def zustand(server_id):
+    """Für Prüfungen vor dem Ausrollen: Text, warum der Docker-Server gerade nicht dienen kann (Cloud-Server gelöscht,
+    pausiert, angehalten oder beim Anbieter verschwunden) – None, wenn nichts dagegen spricht oder es kein Cloud-Server ist."""
+    p = next((p for p in db.projects() if p["data"].get("kind") == "server" and p["data"].get("server_id") == server_id), None)
+    if not p or p["data"].get("anbieter") not in cloud.ANBIETER:
+        return None
+    d, n = p["data"], f"Cloud-Server „{p['name']}“"
+    if d.get("geloescht"):
+        return f"{n} ist gelöscht – bitte einen anderen Server wählen"
+    if d.get("pausiert"):
+        return f"{n} ist pausiert – erst fortsetzen oder einen anderen Server wählen"
+    if d.get("angehalten"):
+        return f"{n} ist bei Azure angehalten – erst starten oder einen anderen Server wählen"
+    ok, text = vorhanden(p["id"])
+    if ok is False:
+        return f"{n} {text} – bitte einen anderen Server wählen"
+    return None
 
 
 def firewall_nachziehen():

@@ -276,6 +276,17 @@ def cloud_loeschen(pid):
     return redirect(url_for("project", pid=pid))
 
 
+@bp.post("/projekt/<int:pid>/vorhanden")
+@login_required
+def cloud_vorhanden(pid):
+    """Sofort beim Anbieter nachsehen, ob es den Cloud-Server noch gibt (sonst stündlich)."""
+    d = (db.project(pid) or {}).get("data") or {}
+    if d.get("cloud_id") and not d.get("geloescht"):
+        ok, text = buero.vorhanden(pid)
+        flash(f"Server {text}.", "ok" if ok else "fehler")
+    return redirect(url_for("project", pid=pid))
+
+
 @bp.post("/projekt/<int:pid>/kostensperre")
 @login_required
 def kostensperre(pid):

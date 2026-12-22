@@ -35,6 +35,13 @@
   <form method="post" action="/projekt/{{ p.id }}/weiter"><button>{{ 'Erneut versuchen' if state[0] == 'fehler' else 'Jetzt prüfen' }}</button></form>
   {% endif %}
 </div>
+{% if d.cloud_id and not d.geloescht and d.anbieter != 'eigen' %}
+<form method="post" action="/projekt/{{ p.id }}/vorhanden" class="row small" style="margin:-4px 0 12px">
+  <span class="{{ 'rot' if d.geprueft and d.geprueft.ok is none else 'muted' }}">Beim Anbieter: {% if d.geprueft %}{{ d.geprueft.text }} · geprüft {{ d.geprueft.ts | int | datum }}{% else %}noch nicht geprüft (stündlich){% endif %}</span>
+  <button class="secondary klein">Jetzt beim Anbieter prüfen</button>
+</form>{% elif d.geloescht_extern %}
+<div class="warn" style="margin-bottom:12px">Bei {{ {'azure': 'Microsoft Azure', 'hetzner': 'Hetzner', 'do': 'DigitalOcean'}.get(d.anbieter, d.anbieter) }} nicht mehr vorhanden – außerhalb der Automatik gelöscht (festgestellt {{ d.geloescht | int | datum }}).</div>
+{% endif %}
 
 {% if d.anbieter == 'eigen' and steps[2].status != 'erledigt' %}
 <div class="panel">
