@@ -331,6 +331,9 @@ def step_sv_eintragen(c):
 
 
 # ======================================================= Kostendeckel
+_loescht = set()   # Projekte, deren Server die Automatik gerade selbst löscht – die Prüfung auf „von außen gelöscht“ wartet
+
+
 def server_loeschen(pid, grund, hand=False):
     """Vor dem Löschen sichern (GO 08.12.2026) – geht die Sicherung nicht, wird NICHT gelöscht (Mail; von Hand: Fehler).
     Ohne Google Drive wie bisher. Gelöscht heißt erst gelöscht, wenn der Anbieter den Server nicht mehr kennt."""
@@ -368,15 +371,19 @@ def server_loeschen(pid, grund, hand=False):
     else:
         c.log("Ohne Sicherung gelöscht – Google Drive ist unter Zugänge nicht angemeldet")
     api = _anbieter(c)
-    api.loeschen(c.p["cloud_id"], c.p.get("firewall_id"))
-    ende = time.time() + 300
-    while api.server(c.p["cloud_id"], c.p.get("firewall_id")) is not None:   # Hetzner und DigitalOcean löschen im Hintergrund
-        if time.time() > ende:
-            c.log("✗ Löschen beauftragt, aber der Server ist beim Anbieter nach 5 Minuten noch da – nicht als gelöscht eingetragen")
-            raise ApiError("Der Anbieter hat das Löschen angenommen, der Server ist aber nach 5 Minuten noch da. "
-                           "Bitte beim Anbieter nachsehen; die Automatik prüft stündlich erneut.")
-        time.sleep(10)
-    c.save(geloescht=time.time())
+    _loescht.add(pid)
+    try:
+        api.loeschen(c.p["cloud_id"], c.p.get("firewall_id"))
+        ende = time.time() + 300
+        while api.server(c.p["cloud_id"], c.p.get("firewall_id")) is not None:   # Hetzner und DigitalOcean löschen im Hintergrund
+            if time.time() > ende:
+                c.log("✗ Löschen beauftragt, aber der Server ist beim Anbieter nach 5 Minuten noch da – nicht als gelöscht eingetragen")
+                raise ApiError("Der Anbieter hat das Löschen angenommen, der Server ist aber nach 5 Minuten noch da. "
+                               "Bitte beim Anbieter nachsehen; die Automatik prüft stündlich erneut.")
+            time.sleep(10)
+        c.save(geloescht=time.time())
+    finally:
+        _loescht.discard(pid)
     c.log(f"✓ Cloud-Server gelöscht ({grund}) – Kosten bis dahin etwa {kostenrechnung.bisher(c.p):.2f} € brutto")
     melden.melden("geloescht", f"Server „{c.p['name']}“ gelöscht",
                   f"Der Cloud-Server „{c.p['name']}“ ({c.p.get('typ')}, {c.p.get('ip')}) wurde gelöscht: {grund}.\n"
@@ -469,7 +476,7 @@ def _vorhanden_pruefen():
         d = p["data"]
         if d.get("kind") != "server" or not d.get("cloud_id") or d.get("geloescht") or d.get("anbieter") not in cloud.ANBIETER:
             continue
-        if d.get("server_id") and sicherung.laeuft(d["server_id"]):   # pausieren, neu anlegen, löschen: gerade gewollt weg
+        if p["id"] in _loescht or (d.get("server_id") and sicherung.laeuft(d["server_id"])):   # gerade gewollt weg
             continue
         vorhanden(p["id"])
 

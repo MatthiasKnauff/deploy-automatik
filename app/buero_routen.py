@@ -185,6 +185,9 @@ def server_neu():
                 fehler.append(str(ex))
             if not typ:
                 fehler.append("Größe und Standort wählen.")
+        ablauf, x = _ablauf(f.get("ablauf")) if art != "eigen" else ("", "")
+        if x:
+            fehler.append(x)
         if fehler:
             for x in fehler:
                 flash(x, "fehler")
@@ -192,7 +195,7 @@ def server_neu():
         data = {"kind": "server", "name": f.get("name", "").strip() or name, "slug": "server-" + name, "owner": "",
                 "anbieter": art, "ip": ip if art == "eigen" else "", "public": f.get("public", "").strip() or ip,
                 "le_email": f.get("le_email", "").strip(), "deckel": deckel if art != "eigen" else 0,
-                "ablauf": f.get("ablauf", "").strip() if art != "eigen" else "",
+                "ablauf": ablauf,
                 "typ": typ["name"] if typ else "", "ort": typ["ort"] if typ else "", "stunde": typ["stunde"] if typ else 0,
                 "monat": typ["monat"] if typ else 0, "template": "server", "ordner": "Server",
                 "link": secrets.token_urlsafe(18) if art == "eigen" else "", "link_bis": time.time() + 86400}
@@ -287,6 +290,21 @@ def cloud_vorhanden(pid):
     return redirect(url_for("project", pid=pid))
 
 
+def _ablauf(text):
+    """„Spätestens löschen am“ → (Datum, Fehler). Ein Datum in der Vergangenheit hieße: sofort löschen – das ist nie gemeint
+    (22.12.2026: 2025 statt 2027 getippt, der neue Server war nach Sekunden weg)."""
+    text = (text or "").strip()
+    if not text:
+        return "", ""
+    try:
+        tag = time.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return "", "„Spätestens löschen am“ ist kein gültiges Datum."
+    if time.strftime("%Y-%m-%d", tag) < time.strftime("%Y-%m-%d"):
+        return "", f"„Spätestens löschen am“ ({time.strftime('%d.%m.%Y', tag)}) liegt in der Vergangenheit – dann würde der Server sofort gelöscht."
+    return text, ""
+
+
 @bp.post("/projekt/<int:pid>/kostensperre")
 @login_required
 def kostensperre(pid):
@@ -296,8 +314,12 @@ def kostensperre(pid):
     except ValueError:
         flash("Kostendeckel ungültig.", "fehler")
         return redirect(url_for("project", pid=pid))
-    db.update_project_data(pid, deckel=deckel, ablauf=f.get("ablauf", "").strip(), gewarnt=None)
-    db.add_log(pid, f"Kostensperre: {deckel:.2f} €" + (f", spätestens {f['ablauf']}" if f.get("ablauf") else "") if deckel else "Kostensperre aus")
+    ablauf, fehler = _ablauf(f.get("ablauf"))
+    if fehler:
+        flash(fehler + " Nichts geändert.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    db.update_project_data(pid, deckel=deckel, ablauf=ablauf, gewarnt=None)
+    db.add_log(pid, f"Kostensperre: {deckel:.2f} €" + (f", spätestens {ablauf}" if ablauf else "") if deckel else "Kostensperre aus")
     return redirect(url_for("project", pid=pid))
 
 
