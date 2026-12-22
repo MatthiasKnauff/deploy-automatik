@@ -643,6 +643,7 @@ def set_access(pid, which_list, anmeldename, kennwort):
 def purge(pid, was):
     """Alles entfernen, was die App für ein Projekt angelegt hat. was: Menge aus
     stacks, volumes, images, proxy, repo, packages. Gibt (alles_ok, Zeilen) zurück."""
+    from . import buero
     c = Ctx(pid)
     lines, ok = [], True
 
@@ -661,36 +662,47 @@ def purge(pid, was):
     for which in _which(c):
         label = "Test" if which == "test" else "Produktiv"
         e, srv = c.env(which)
-        if not srv:
-            lines.append(("fehler", f"{label}: Server existiert nicht mehr – Reste dort von Hand löschen"))
-            ok = False
+        if not srv:   # aus Zugänge ausgetragen: dort kann die Automatik nichts mehr löschen – kein Grund, das Projekt zu behalten
+            lines.append(("hinweis", f"{label}: Der Server steht nicht mehr unter Zugänge – falls es ihn noch gibt, Reste dort von Hand löschen"))
             continue
+        weg = buero.server_weg(srv["id"])
+        if weg:   # Cloud-Server beim Anbieter gelöscht: Stack, Volumes, Images und sein Proxy Manager sind mit ihm weg
+            lines.append(("ok", f"{label}: {srv['name']} gibt es nicht mehr – Stack, Volumes und Images sind mit dem Server gelöscht"))
+            if "proxy" in was and c.p.get(f"{which}_proxy_id") and (c.p.get(f"{which}_proxy_npm") or srv.get("npm_id")) in (weg.get("proxy_id"), None):
+                lines.append(("ok", f"{label}: Proxy-Host {c.p.get(f'{which}_proxy_domain') or e.get('domain')} lag im Proxy Manager dieses Servers – mit ihm weg"))
+                continue
+            was_hier = was & {"proxy"}
+        else:
+            was_hier = was
         pt, ep, name = c.portainer(srv), srv["endpoint_id"], _stack_name(c, which)
-        try:
-            containers, vols = pt.stack_leftovers(ep, name)
-        except Exception as ex:  # noqa: BLE001
-            containers, vols = [], set()
-            lines.append(("fehler", f"{label}: {srv['name']} nicht erreichbar ({ex})"))
-            ok = False
+        containers, vols, erreichbar = [], set(), not weg
+        if erreichbar:
+            try:
+                containers, vols = pt.stack_leftovers(ep, name)
+            except Exception as ex:  # noqa: BLE001 – nicht erreichbar: nichts weiter auf diesem Server versuchen
+                erreichbar, ok = False, False
+                lines.append(("fehler", f"{label}: {srv['name']} nicht erreichbar – Stack, Volumes und Images dort nicht gelöscht ({ex})"))
+        if not erreichbar:
+            was_hier = was_hier & {"proxy"}
         if e.get("volume_name"):
             vols.add(e["volume_name"])
-        if "stacks" in was:
+        if "stacks" in was_hier:
             st_id = c.p.get(f"{which}_stack_id") or (pt.find_stack(name, ep) or {}).get("Id")
             if st_id:
                 schritt(f"{label}: Stack {name} auf {srv['name']} gelöscht", lambda: pt.delete_stack(st_id, ep))
             if containers:
                 schritt(f"{label}: {len(containers)} Container entfernt",
                         lambda: [pt.delete_container(ep, x) for x in containers])
-        if "volumes" in was and vols:
+        if "volumes" in was_hier and vols:
             schritt(f"{label}: Volumes {', '.join(sorted(vols))} gelöscht", lambda: [pt.delete_volume(ep, v) for v in vols])
-        if "images" in was:
+        if "images" in was_hier:
             def images():
                 ids = pt.images_of_repo(ep, image_base)
                 for i in ids:
                     pt.delete_image(ep, i)
                 return ids
             schritt(f"{label}: Images {image_base}… auf {srv['name']} gelöscht", images)
-        if "proxy" in was and c.p.get(f"{which}_proxy_id"):
+        if "proxy" in was_hier and c.p.get(f"{which}_proxy_id"):
             def proxy():
                 npm = c.npm_of(which)
                 host = npm.host(c.p[f"{which}_proxy_id"])

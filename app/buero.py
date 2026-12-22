@@ -474,6 +474,17 @@ def _vorhanden_pruefen():
         vorhanden(p["id"])
 
 
+def server_weg(server_id):
+    """Ist der Docker-Server ein Cloud-Server, den es beim Anbieter nicht mehr gibt? → seine Projektdaten, sonst None.
+    Was darauf lag (Stacks, Volumes, Images, sein Proxy Manager), ist dann mit ihm weg."""
+    p = next((p for p in db.projects() if p["data"].get("kind") == "server" and p["data"].get("server_id") == server_id), None)
+    if not p or p["data"].get("anbieter") not in cloud.ANBIETER or p["data"].get("pausiert"):
+        return None
+    if not p["data"].get("geloescht") and vorhanden(p["id"])[0] is not False:
+        return None
+    return p["data"]
+
+
 def zustand(server_id):
     """Für Prüfungen vor dem Ausrollen: Text, warum der Docker-Server gerade nicht dienen kann (Cloud-Server gelöscht,
     pausiert, angehalten oder beim Anbieter verschwunden) – None, wenn nichts dagegen spricht oder es kein Cloud-Server ist."""
