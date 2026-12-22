@@ -275,9 +275,23 @@ class Azure:
         self._req("PUT", pfad, json=body)
         return self._warten(pfad) if warten else None
 
+    def _gruppe_anlegen(self, rg, ort):
+        """Ressourcengruppe anlegen. Wird eine gleichnamige gerade gelöscht (Server unter demselben Namen neu), erst
+        warten, bis sie weg ist – solange lehnt Azure jede Änderung darin ab („deprovisioning state“)."""
+        pfad = f"{self._rg(rg)}?api-version={V['res']}"
+        ende = time.time() + 1800
+        while True:
+            r = self._req("GET", pfad, ok=(200, 404))
+            if r.status_code == 404 or (r.json().get("properties") or {}).get("provisioningState") != "Deleting":
+                break
+            if time.time() > ende:
+                raise ApiError(f"Azure: die alte Ressourcengruppe {rg} wird seit 30 Minuten gelöscht – später erneut versuchen")
+            time.sleep(15)
+        self._put(pfad, {"location": ort, "tags": {"deploy-automatik": "1"}})
+
     def firewall(self, name, ips, ort=None):
         rg, ort = self._gruppe(name), ort or next(iter(ORTE))
-        self._put(f"{self._rg(rg)}?api-version={V['res']}", {"location": ort, "tags": {"deploy-automatik": "1"}})
+        self._gruppe_anlegen(rg, ort)
         pfad = f"{self._rg(rg)}/providers/Microsoft.Network/networkSecurityGroups/{name}?api-version={V['net']}"
         return self._put(pfad, {"location": ort, "properties": {"securityRules": self._regeln(ips)}})["id"]
 
@@ -290,7 +304,7 @@ class Azure:
         """Netz, feste IPv4, Netzwerkkarte und VM in der Gruppe „da-<name>“ (Firewall legt die Gruppe an; ohne Firewall hier)."""
         rg = "da-" + name
         if not firewall_id:
-            self._put(f"{self._rg(rg)}?api-version={V['res']}", {"location": ort, "tags": {"deploy-automatik": "1"}})
+            self._gruppe_anlegen(rg, ort)
         net = f"{self._rg(rg)}/providers/Microsoft.Network"
         ip = self._put(f"{net}/publicIPAddresses/{name}-ip?api-version={V['net']}",
                        {"location": ort, "sku": {"name": "Standard"}, "properties": {"publicIPAllocationMethod": "Static"}})
