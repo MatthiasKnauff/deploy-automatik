@@ -173,6 +173,13 @@ def servers():
     return [_server(r) for r in rows]
 
 
+def servers_waehlbar():
+    """Docker-Server, auf die sich etwas ausrollen lässt: ohne Cloud-Server, die gelöscht oder pausiert sind."""
+    weg = {p["data"].get("server_id") for p in projects()
+           if p["data"].get("kind") == "server" and (p["data"].get("geloescht") or p["data"].get("pausiert"))}
+    return [s for s in servers() if s["id"] not in weg]
+
+
 def server(sid):
     with connect() as c:
         r = c.execute("SELECT * FROM servers WHERE id=?", (sid,)).fetchone()

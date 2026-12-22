@@ -224,7 +224,7 @@ def _parse_env(text, reserved=True):
 @app.route("/neu", methods=["GET", "POST"])
 @login_required
 def new_project():
-    servers = db.servers()
+    servers = db.servers_waehlbar()
     owner = db.get_setting("github_owner")
     if not servers or not db.get_setting("github_token"):
         flash("Bitte zuerst GitHub und mindestens einen Docker-Server einrichten.", "fehler")
@@ -334,6 +334,7 @@ def project(pid):
                                ich_ip=_buero_client_ip())
     links = _links(p)
     return render_template("project.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), alle_ordner=_alle_ordner(),
+                           waehlbar=db.servers_waehlbar(),
                            build=_letzter_build(*_repo(p["data"])),
                            state=_state(pid, steps), links=links,
                            start=buero.geheim(pid).get("start") if p["data"].get("kind") == "buero" else None)
@@ -609,7 +610,7 @@ def _adopt_env(srv, stack_id):
 @app.route("/uebernehmen", methods=["GET", "POST"])
 @login_required
 def adopt():
-    servers = db.servers()
+    servers = db.servers_waehlbar()
     owner = db.get_setting("github_owner")
     f = request.form
     if request.method == "POST":
@@ -699,11 +700,45 @@ def project_move(pid):
         if errors:
             for e in errors:
                 flash(e, "fehler")
-            return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers(), f=f)
+            return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers_waehlbar(), f=f)
         if not runner.move(pid, w, target, port, f.get("aufraeumen") == "1"):
             flash("Für dieses Projekt läuft gerade etwas – bitte kurz warten.", "fehler")
         return redirect(url_for("project", pid=pid))
-    return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers(), f={})
+    return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers_waehlbar(), f={})
+
+
+@app.post("/projekt/<int:pid>/ziel-server")
+@login_required
+def project_ziel_server(pid):
+    """Server eines Ziels wechseln, solange dort noch nichts angelegt ist (z. B. der gewählte Server ist inzwischen weg).
+    Ist schon ein Stack da, geht das nur über „Umziehen“."""
+    p = db.project(pid)
+    f = request.form
+    w = f.get("ziel")
+    if not p or w not in ("test", "prod") or not p["data"].get(w):
+        return redirect("/")
+    d = p["data"]
+    if d.get(f"{w}_stack_id"):
+        flash("Dort läuft die App schon – bitte „Umziehen“ nehmen.", "fehler")
+        return redirect(url_for("project", pid=pid))
+    srv = next((s for s in db.servers_waehlbar() if s["id"] == int(f.get("server") or 0)), None)
+    try:
+        port = int(f.get("port") or d[w]["host_port"])
+        assert 1 <= port <= 65535
+    except (ValueError, AssertionError):
+        port = 0
+    other = "prod" if w == "test" else "test"
+    if not srv or not port:
+        flash("Bitte einen Server und einen gültigen Port wählen.", "fehler")
+    elif d.get(other) and d[other]["server_id"] == srv["id"] and int(d[other]["host_port"]) == port:
+        flash("Auf diesem Server nutzt das andere Ziel schon diesen Port.", "fehler")
+    else:
+        e = dict(d[w], server_id=srv["id"], server_name=srv["name"], host=srv["host"], host_port=port,
+                 data_path=_volume_location(srv, d[w].get("volume_name") or f"{p['slug']}-{w}"))
+        db.update_project_data(pid, **{w: e})
+        db.add_log(pid, f"{'Test' if w == 'test' else 'Produktiv'}: Server gewechselt – {d[w].get('server_name') or '?'} → {srv['name']}, Port {port}")
+        flash(f"Server gewechselt auf {srv['name']} – jetzt „Erneut versuchen“.", "ok")
+    return redirect(url_for("project", pid=pid))
 
 
 PURGE_PARTS = [
@@ -906,7 +941,7 @@ def self_setup():
     existing = next((p for p in db.projects() if p["data"].get("kind") == "self"), None)
     if existing:
         return redirect(url_for("project", pid=existing["id"]))
-    servers = db.servers()
+    servers = db.servers_waehlbar()
     owner = db.get_setting("github_owner")
     if not servers or not db.get_setting("github_token"):
         flash("Bitte zuerst GitHub und den Docker-Server eintragen, auf dem diese App läuft.", "fehler")

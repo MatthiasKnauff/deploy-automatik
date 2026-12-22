@@ -46,7 +46,7 @@ def _ziel(srv, slug, port, domain, env):
 @bp.route("/buero/neu", methods=["GET", "POST"])
 @login_required
 def buero_neu():
-    servers = db.servers()
+    servers = db.servers_waehlbar()
     if not servers or not db.get_setting("github_token"):
         flash("Bitte zuerst GitHub und einen Server einrichten (oder „Server vorbereiten“).", "fehler")
         return redirect(url_for("buero.server_neu") if db.get_setting("github_token") else url_for("zugaenge.zugaenge"))

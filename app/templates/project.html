@@ -69,6 +69,18 @@
         {% if d.partner %}<tr><td class="tag-prod">Partner</td><td>{{ d.partner.server_name }}</td><td>{{ d.partner.host_port }}</td><td>{{ d.partner.domain }}</td><td>alle {{ d.partner.poll }} Min.</td><td>–</td></tr><tr class="komz"><td></td><td colspan="5">{{ K.stift("inst:" ~ p.id ~ ":partner", d.partner.kommentar) }}</td></tr>{% endif %}
         <tr><td class="tag-prod">Produktiv</td><td>{{ d.prod.server_name }}</td><td>{{ d.prod.host_port }}</td><td>{{ d.prod.domain or '–' }}</td><td>{% set n = d.prod.poll if d.prod.poll is defined else 1 %}{{ ('alle ' ~ n ~ ' Min.') if n else 'aus' }}</td><td>{{ d.prod.data_path or '–' }}</td></tr><tr class="komz"><td></td><td colspan="5">{{ K.stift("inst:" ~ p.id ~ ":prod", d.prod.kommentar) }}</td></tr>
       </table>
+      {% for w in ('test', 'prod') if d[w] and not d.get(w ~ '_stack_id') and d.kind != 'self' %}
+      <details class="small" style="margin:8px 0" {{ 'open' if d[w].server_id not in waehlbar | map(attribute='id') | list }}>
+        <summary>{{ 'Test' if w == 'test' else 'Produktiv' }}: Server wechseln{% if d[w].server_id not in waehlbar | map(attribute='id') | list %} – <span class="rot">der gewählte Server ist nicht mehr da</span>{% endif %}</summary>
+        <form method="post" action="/projekt/{{ p.id }}/ziel-server" class="row" style="margin-top:6px">
+          <input type="hidden" name="ziel" value="{{ w }}">
+          <select name="server" aria-label="Server">{% for x in waehlbar %}<option value="{{ x.id }}" {{ 'selected' if x.id == d[w].server_id }}>{{ x.name }}</option>{% endfor %}</select>
+          <input name="port" value="{{ d[w].host_port }}" style="width:90px" aria-label="Port">
+          <button class="klein">Übernehmen</button>
+          <span class="muted">Hier läuft noch nichts – der Wechsel ändert nur das Ziel.</span>
+        </form>
+      </details>
+      {% endfor %}
       <p class="small muted" style="margin-bottom:0">{{ TEMPLATES[d.template] }}{% if d.container_port %} · Container-Port {{ d.container_port }}{% endif %}{% if d.volume_path %} · Daten in {{ d.volume_path }}{% endif %} · {{ 'privat' if d.private else 'öffentlich' }}</p>
     </div>
     <div class="panel">
