@@ -4,6 +4,29 @@
 {% block content %}{% import "_freigabe.html" as F %}{% import "_kommentar.html" as K %}
 <div class="row" style="margin-bottom:8px">
   <h1 style="margin:0">{{ p.name }}</h1>
+  {% if d.kind != 'self' and state[0] != 'läuft' %}
+  <details class="umb"><summary class="stift" title="Umbenennen">✎</summary>
+    <form method="post" action="/projekt/{{ p.id }}/umbenennen" class="panel umb-app">
+      <label for="umb-name">Neuer Name</label>
+      <input id="umb-name" name="name" value="{{ p.name }}" maxlength="60" required>
+      {% if ueberall %}
+      <label class="check"><input type="checkbox" name="ueberall" value="1" id="umb-alles"> Auch bei GitHub und auf den Servern umbenennen</label>
+      <div id="umb-mehr" hidden>
+        <label for="umb-kurz">Kurzname <span class="muted small">(bisher {{ d.slug }})</span></label>
+        <input id="umb-kurz" name="kurz" value="{{ d.slug }}" maxlength="60">
+        <ul class="small">
+          <li>Test und Produktiv sind nacheinander kurz nicht erreichbar, meist etwa eine Minute.</li>
+          <li>Alle Daten bleiben erhalten. Der Datenordner auf dem Server behält seinen alten Namen.</li>
+          <li>Adresse und Port bleiben gleich. Eine neue Adresse trägst du unter <a href="/projekt/{{ p.id }}/bearbeiten">Einstellungen bearbeiten</a> ein.</li>
+          <li>Klappt es auf einem Server nicht, läuft die App dort unter dem alten Namen weiter.</li>
+        </ul>
+      </div>
+      {% endif %}
+      <div class="row"><button class="klein">Umbenennen</button>
+        <span class="small muted" id="umb-nur">{% if ueberall %}Ohne Haken ändert{% else %}Hier ändert{% endif %} sich nur der Name in der Deploy-Automatik.</span></div>
+    </form>
+  </details>
+  {% endif %}
   <span class="badge {{ state[0] }}">{{ state[1] }}</span>
   <form method="post" action="/projekt/{{ p.id }}/ordner" class="ordnerwahl">
     <svg viewBox="0 0 24 24" class="ordnersymbol"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>
@@ -35,6 +58,11 @@
   {% endif %}{% endfor %}
 </div>
 
+{% if d.umbenennen_fehler and state[0] != 'läuft' %}
+<div class="panel row"><div><strong class="rot">Umbenennen in „{{ d.umbenennen_ziel }}“ ist nicht fertig geworden</strong><br><span class="small">{{ d.umbenennen_fehler }}</span></div>
+  <span class="spacer"></span>
+  <form method="post" action="/projekt/{{ p.id }}/umbenennen"><input type="hidden" name="name" value="{{ p.name }}"><input type="hidden" name="ueberall" value="1"><input type="hidden" name="kurz" value="{{ d.umbenennen_ziel }}"><button>Umbenennen erneut versuchen</button></form></div>
+{% endif %}
 {{ F.build_zeile(build) }}
 {% if start %}
 <div class="panel">
@@ -104,6 +132,19 @@ document.getElementById('log').textContent = entries.map(l => {
   const d = new Date(l.ts * 1000);
   return d.toLocaleDateString('de-DE') + ' ' + d.toLocaleTimeString('de-DE') + '  ' + l.text;
 }).join('\n') || 'Noch keine Einträge.';
+const alles = document.getElementById('umb-alles');
+if (alles) {
+  const name = document.getElementById('umb-name'), kurz = document.getElementById('umb-kurz');
+  let vonHand = false;
+  const kurzname = s => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const zeig = () => {
+    document.getElementById('umb-mehr').hidden = !alles.checked;
+    document.getElementById('umb-nur').hidden = alles.checked;
+    if (!vonHand && name.value !== name.defaultValue) kurz.value = kurzname(name.value);
+  };
+  alles.addEventListener('change', zeig); name.addEventListener('input', zeig); kurz.addEventListener('input', () => { vonHand = true; });
+  zeig();
+}
 const box = document.getElementById('log'); box.scrollTop = box.scrollHeight;
 </script>
 {% endblock %}

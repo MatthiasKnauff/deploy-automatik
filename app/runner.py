@@ -657,6 +657,10 @@ def purge(pid, was):
             lines.append(("fehler", f"{text}: {ex}"))
 
     image_base = f"ghcr.io/{c.owner}/{c.slug}".lower()
+    # Images aus der Zeit vor einem Umbenennen – außer, der alte Name gehört inzwischen einem anderen Projekt
+    vergeben = {p["slug"].lower() for p in db.projects() if p["id"] != pid}
+    alte = [n for n in c.p.get("alte_namen") or [] if n.lower() not in vergeben and n != c.slug]
+    alte_images = [f"ghcr.io/{c.owner}/{n}".lower() for n in alte]
     if c.p.get("kind") == "buero":   # Images und Repository gehören dem Bauportal, nicht dem Büro
         was = set(was) - {"images", "packages", "repo"}
     for which in _which(c):
@@ -686,6 +690,7 @@ def purge(pid, was):
             was_hier = was_hier & {"proxy"}
         if e.get("volume_name"):
             vols.add(e["volume_name"])
+        vols |= set(e.get("alte_volumes") or [])   # vor einem Umbenennen benutzt, seitdem nur noch Kopie
         if "stacks" in was_hier:
             st_id = c.p.get(f"{which}_stack_id") or (pt.find_stack(name, ep) or {}).get("Id")
             if st_id:
@@ -697,7 +702,7 @@ def purge(pid, was):
             schritt(f"{label}: Volumes {', '.join(sorted(vols))} gelöscht", lambda: [pt.delete_volume(ep, v) for v in vols])
         if "images" in was_hier:
             def images():
-                ids = pt.images_of_repo(ep, image_base)
+                ids = set().union(*[pt.images_of_repo(ep, b) for b in [image_base, *alte_images]])
                 for i in ids:
                     pt.delete_image(ep, i)
                 return ids
@@ -721,7 +726,7 @@ def purge(pid, was):
         def packages():
             nonlocal org
             org = c.gh.is_org(c.owner)
-            for name in c.gh.packages_of_repo(c.owner, c.slug, org):
+            for name in sorted({x for n in [c.slug, *alte] for x in c.gh.packages_of_repo(c.owner, n, org)}):
                 c.gh.delete_package(c.owner, name, org)
         schritt(f"GitHub: Images (ghcr.io/{c.owner}/{c.slug}…) gelöscht", packages)
     if "repo" in was and c.p.get("repo_created"):
@@ -737,6 +742,30 @@ def purge(pid, was):
 
 
 # ------------------------------------------------------------------ Umzug
+def _volume_kopieren(pid, ps, es, quelle, pd, ed, ziel):
+    """Inhalt eines Volumes in ein anderes, schon angelegtes übertragen (gleicher oder anderer Server) → Größe in Bytes."""
+    tmpdir = os.path.join(db.DATA_DIR, "umzug")
+    os.makedirs(tmpdir, exist_ok=True)
+    tmp = os.path.join(tmpdir, f"{pid}-{quelle}.tar")
+    a = b = None
+    try:
+        a = ps.volume_container(es, f"deploy-automatik-lesen-{quelle}"[:60], quelle, readonly=True)
+        b = pd.volume_container(ed, f"deploy-automatik-schreiben-{ziel}"[:60], ziel)
+        with open(tmp, "wb") as fh:
+            ps.export_volume(es, a, fh)
+        size = os.path.getsize(tmp)
+        with open(tmp, "rb") as fh:
+            pd.import_volume(ed, b, fh)
+        return size
+    finally:
+        if a:
+            ps.remove(es, a)
+        if b:
+            pd.remove(ed, b)
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def move(pid, which, target_sid, port, remove_old):
     """Ein Ziel (Test oder Produktiv) eines Projekts komplett auf einen anderen Docker-Server umziehen:
     alten Stack anhalten, alle Volumes mit Daten übertragen, Stack auf dem neuen Server anlegen, Proxy-Host umstellen,
@@ -789,28 +818,13 @@ def _move(pid, which, target_sid, port, remove_old):
         ps.stop_stack(src_stack, es)
         stopped = True
         c.log(f"Umzug {label}: Stack auf {src['name']} angehalten")
-        tmpdir = os.path.join(db.DATA_DIR, "umzug")
-        os.makedirs(tmpdir, exist_ok=True)
         for v, info in infos.items():
             opts = info.get("Options") or {}
             if opts.get("device") and "bind" in (opts.get("o") or ""):
                 pd.ensure_dir(ed, opts["device"])
             pd.create_volume(ed, v, info.get("Labels") or {}, info.get("Driver") or "local", opts)
             created.append(v)
-            a = ps.volume_container(es, f"deploy-automatik-lesen-{v}"[:60], v, readonly=True)
-            b = pd.volume_container(ed, f"deploy-automatik-schreiben-{v}"[:60], v)
-            tmp = os.path.join(tmpdir, f"{pid}-{v}.tar")
-            try:
-                with open(tmp, "wb") as fh:
-                    ps.export_volume(es, a, fh)
-                size = os.path.getsize(tmp)
-                with open(tmp, "rb") as fh:
-                    pd.import_volume(ed, b, fh)
-            finally:
-                ps.remove(es, a)
-                pd.remove(ed, b)
-                if os.path.exists(tmp):
-                    os.remove(tmp)
+            size = _volume_kopieren(pid, ps, es, v, pd, ed, v)
             c.log(f"Umzug {label}: Volume {v} übertragen ({size / 1048576:.1f} MB)")
         # --- neuen Stack anlegen
         new_e = {**e, "server_id": dst["id"], "server_name": dst["name"], "host": dst["host"], "host_port": int(port)}
@@ -883,6 +897,142 @@ def _move(pid, which, target_sid, port, remove_old):
     finally:
         with _running_lock:
             _running.discard(pid)
+
+
+# ------------------------------------------------------------------ Umbenennen
+def rename(pid, neu):
+    """App überall umbenennen: Repository, Compose-Vorlage und die Stacks auf den Servern (neu = Kurzname).
+    Portainer kann Stacks nicht umbenennen – sie werden unter dem neuen Namen neu angelegt, mit denselben Daten."""
+    with _running_lock:
+        if pid in _running:
+            return False
+        _running.add(pid)
+    threading.Thread(target=_rename, args=(pid, neu), daemon=True).start()
+    return True
+
+
+def _rename(pid, neu):
+    c = Ctx(pid)
+    alt = c.slug
+    try:
+        c.save(umbenennen_fehler="")
+        c.log(f"Umbenennen {alt} → {neu} gestartet")
+        # --- erst alles prüfen, bevor sich etwas ändert
+        ziele = []
+        for w in _which(c):
+            e, srv = c.env(w)
+            if not c.p.get(f"{w}_stack_id"):
+                continue
+            if _stack_name(c, w) != f"{neu}-{w}":
+                if c.portainer(srv).find_stack(f"{neu}-{w}", srv["endpoint_id"]):
+                    raise ApiError(f"Auf {srv['name']} gibt es den Stack {neu}-{w} schon.")
+                ziele.append(w)
+        if neu != alt and c.p.get("repo_created"):
+            r = c.gh.repo(c.owner, neu)   # eine Weiterleitung von einem früheren Namen zählt nicht als vergeben
+            if r and r["full_name"].lower() == f"{c.owner}/{neu}".lower():
+                raise ApiError(f"Repository {c.owner}/{neu} gibt es schon.")
+        # --- bisherige Stack-Namen festhalten: bricht es unterwegs ab, stimmt der Stand trotzdem
+        for w in _which(c):
+            if c.p.get(f"{w}_stack_id"):
+                c.save(**{w: {**c.p[w], "stack_name": _stack_name(c, w)}})
+            else:   # dort läuft noch nichts: gleich mit den neuen Namen anlegen
+                e, v = dict(c.p[w]), f"{neu}-{w}"
+                if e.get("volume_name") == f"{alt}-{w}":
+                    e.update(volume_name=v, data_path=(e.get("data_path") or "").replace(f"{alt}-{w}", v))
+                c.save(**{w: e})
+        if neu != alt:
+            if c.p.get("repo_created"):
+                r = c.gh.rename_repo(c.owner, alt, neu)
+                c.save(repo_url=r["html_url"], clone_url=r["clone_url"])
+                c.log(f"✓ Repository heißt jetzt {c.owner}/{neu} – GitHub leitet die alte Adresse weiter")
+            c.save(slug=neu, alte_namen=[n for n in c.p.get("alte_namen") or [] if n not in (alt, neu)] + [alt])
+            db.set_slug(pid, neu)
+            c.slug = neu
+        for w in ziele:
+            _rename_stack(c, w, f"{neu}-{w}")
+        if c.p.get("files_commit"):
+            _rename_vorlage(c)
+        c.log(f"✓ Umbenennen fertig: {neu}")
+    except Exception as ex:  # noqa: BLE001
+        c.save(umbenennen_fehler=str(ex), umbenennen_ziel=neu)
+        c.log(f"✗ Umbenennen nicht vollständig: {ex}")
+    finally:
+        with _running_lock:
+            _running.discard(pid)
+
+
+def _rename_vorlage(c):
+    """Container-Name in der Compose-Vorlage – nur in der eigenen der Automatik; von Hand gemachte bleiben unverändert."""
+    pfad = "deploy/compose.template.yml"
+    text = c.gh.file_text(c.owner, c.slug, pfad)
+    if not text or eigene_vorlage(text):
+        c.log("Eigene Compose-Vorlage bleibt unverändert – die Container heißen, wie es dort steht")
+        return
+    neu = re.sub(r"(?m)^(    container_name: ).*-__APP_ENV__$", lambda m: f"{m[1]}{c.slug}-__APP_ENV__", text)
+    if neu != text:
+        sha = c.gh.commit_files(c.owner, c.slug, {pfad: neu}, f"Umbenannt in {c.slug} (Compose-Vorlage)")
+        c.log(f"Container-Name in der Compose-Vorlage geändert ({sha[:7]}) – Test bekommt ihn mit diesem Build, "
+              "Produktiv mit der nächsten Freigabe")
+
+
+def _rename_stack(c, which, name):
+    """Stack unter neuem Namen neu anlegen. Das Daten-Volume (VOLUME_NAME) bleibt, wie es ist; nur Volumes, deren Name
+    aus dem Stack-Namen entsteht (<stack>_…), werden kopiert. Geht etwas schief, startet der alte Stack wieder."""
+    label = "Test" if which == "test" else "Produktiv"
+    e, srv = c.env(which)
+    pt, ep = c.portainer(srv), srv["endpoint_id"]
+    alt, alt_id = _stack_name(c, which), c.p[f"{which}_stack_id"]
+    _, eigene = pt.stack_leftovers(ep, alt)
+    vols = {v: name + v[len(alt):] for v in sorted(eigene | pt.stack_mounts(ep, alt)) if v.startswith(f"{alt}_")}
+    infos = {v: pt.volume(ep, v) for v in vols}
+    for v in vols.values():
+        if pt.volume(ep, v):
+            raise ApiError(f"{label}: Volume {v} gibt es auf {srv['name']} schon.")
+    login, token = _registry(c, pt, srv)
+    if vols:
+        pt.pull_helper(ep)
+    created = []
+    try:
+        pt.stop_stack(alt_id, ep)
+        for v, ziel in vols.items():
+            info = infos[v] or {}
+            opts = info.get("Options") or {}
+            labels = {**(info.get("Labels") or {}), "com.docker.compose.project": name}
+            pt.create_volume(ep, ziel, labels, info.get("Driver") or "local", opts)
+            created.append(ziel)
+            if not opts.get("device"):   # fester Ordner oder Netzlaufwerk: beide Namen zeigen auf dieselben Daten
+                size = _volume_kopieren(c.pid, pt, ep, v, pt, ep, ziel)
+                c.log(f"{label}: Volume {v} nach {ziel} kopiert ({size / 1048576:.1f} MB)")
+        for cid in pt.stack_leftovers(ep, alt)[0]:   # angehaltene Container gäben ihren Namen sonst nicht frei
+            pt.delete_container(ep, cid)
+        st = pt.create_git_stack(ep, name, c.p["clone_url"], _ref(c, which), _stack_env(e),
+                                 (login, token) if c.p["private"] else None, interval_of(e))
+    except Exception as ex:  # noqa: BLE001
+        try:
+            rest = pt.find_stack(name, ep)
+            if rest:
+                pt.delete_stack(rest["Id"], ep)
+            for cid in pt.stack_leftovers(ep, name)[0]:
+                pt.delete_container(ep, cid)
+            for v in created:
+                pt.delete_volume(ep, v)
+        except Exception as ex2:  # noqa: BLE001
+            c.log(f"✗ {label}: Reste des neuen Stacks nicht ganz entfernt: {ex2}")
+        try:
+            pt.start_stack(alt_id, ep)
+            stand = f"die App läuft wieder als {alt}"
+        except Exception as ex3:  # noqa: BLE001
+            stand = f"die App ließ sich nicht wieder starten ({ex3}) – bitte den Stack {alt} in Portainer starten"
+        raise ApiError(f"{label}: {ex} – {stand}")
+    c.save(**{which: {**e, "stack_name": name, "alte_volumes": (e.get("alte_volumes") or []) + list(vols)},
+              f"{which}_stack_id": st.get("Id")})
+    c.log(f"✓ {label}: läuft jetzt als {name} auf {srv['name']}" + (f", Daten weiter im Volume {e['volume_name']}" if e.get("volume_name") else ""))
+    if vols:
+        c.log(f"{label}: Die bisherigen Volumes {', '.join(vols)} bleiben als Kopie liegen (werden mit der App gelöscht)")
+    try:
+        pt.delete_stack(alt_id, ep)
+    except ApiError as ex:
+        c.log(f"✗ {label}: alter, angehaltener Stack {alt} nicht gelöscht: {ex} – bitte in Portainer löschen")
 
 
 def _check_std_user(c, which):

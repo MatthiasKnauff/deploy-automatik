@@ -280,6 +280,10 @@ details.umb > summary { list-style: none; cursor: pointer; color: #9aa1ad; font-
 details.umb > summary::-webkit-details-marker { display: none; }
 details.umb > summary:hover { color: var(--accent); }
 details.umb[open] { display: block; flex-basis: 100%; margin-top: 6px; }
+.umb-app { max-width: 560px; margin: 8px 0 4px; }
+.umb-app .row, .umb-app .check { margin-top: 12px; }
+.umb-app #umb-mehr { margin-top: 12px; }
+.umb-app ul { margin: 10px 0 0; padding-left: 18px; }
 .warn-gross { border: 2px solid var(--err); background: var(--err-bg); color: #6d1a14; border-radius: 10px; padding: 10px 14px; font-size: 14px; }
 .warn-gross strong:first-child { color: var(--err); font-size: 15px; }
 .warn-gross ol { margin: 6px 0; padding-left: 20px; }

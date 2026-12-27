@@ -122,6 +122,10 @@ class GitHub:
     def set_private(self, owner, name, private):
         self._req("PATCH", f"/repos/{owner}/{name}", json={"private": bool(private)})
 
+    def rename_repo(self, owner, name, neu):
+        """Repository umbenennen – GitHub leitet die alte Adresse weiter, solange dort kein neues Repository entsteht."""
+        return self._req("PATCH", f"/repos/{owner}/{name}", json={"name": neu}).json()
+
     def delete_repo(self, owner, name):
         self._req("DELETE", f"/repos/{owner}/{name}", ok=(204, 404))
 
