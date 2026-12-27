@@ -334,7 +334,7 @@ def project(pid):
                                ich_ip=_buero_client_ip())
     links = _links(p)
     return render_template("project.html", p=p, d=p["data"], steps=steps, log=db.logs(pid), alle_ordner=_alle_ordner(),
-                           waehlbar=db.servers_waehlbar(),
+                           waehlbar=db.servers_waehlbar(), ueberall=buero.ueberall_umbenennbar(p["data"]),
                            build=_letzter_build(*_repo(p["data"])),
                            state=_state(pid, steps), links=links,
                            start=buero.geheim(pid).get("start") if p["data"].get("kind") == "buero" else None)
@@ -441,7 +441,7 @@ def project_edit(pid):
                 try:
                     used = Portainer(srv["url"], srv["api_key"], srv["verify_tls"]).used_ports(srv["endpoint_id"])
                     owner = used.get(port)
-                    if owner and owner != f"{d['slug']}-{w}":
+                    if owner and owner not in {f"{n}-{w}" for n in [d["slug"], *(d.get("alte_namen") or [])]}:
                         errors.append(f"{label}: Port {port} auf {srv['name']} ist schon von „{owner}“ belegt.")
                 except Exception as ex:  # noqa: BLE001
                     errors.append(f"{label}: Server nicht erreichbar ({ex}).")

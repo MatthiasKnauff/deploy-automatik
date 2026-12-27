@@ -108,6 +108,20 @@ werden mit Inhalt übertragen, der Stack startet am neuen Ort mit denselben Eins
 neuen Server (bei anderem Proxy Manager wird der Eintrag dort neu angelegt). Wahlweise wird der alte Server aufgeräumt.
 Geht vor dem Start am neuen Ort etwas schief, läuft die App am alten Ort weiter.
 
+## App umbenennen
+
+Auf der Projektseite den Stift neben dem Namen anklicken. Ohne Haken ändert sich nur der Name in der Deploy-Automatik.
+Mit „Auch bei GitHub und auf den Servern umbenennen“ heißen auch das Repository und die Stacks neu:
+
+- Portainer kann Stacks nicht umbenennen, darum legt die Automatik sie unter dem neuen Namen neu an. Die App ist dabei kurz weg.
+- Das Volume mit den Daten behält seinen Namen und wird weiterbenutzt. Volumes, deren Name aus dem Stack-Namen entsteht
+  (`<stack>_…`, nur bei eigenen Compose-Vorlagen), werden kopiert; die bisherigen bleiben liegen, bis die App gelöscht wird.
+- Domain und Port bleiben. Der Container heißt auf dem Testserver nach dem nächsten Build neu, auf dem Produktivserver nach
+  der nächsten Freigabe. Eigene Compose-Vorlagen bleiben unverändert.
+- Klappt der neue Stack nicht, startet der alte wieder; auf der Projektseite steht dann „Umbenennen erneut versuchen“.
+
+Bei übernommenen Apps, Büros und dem Bauportal, von dem die Büros ihre Versionen holen, ändert sich nur der Name in der Automatik.
+
 ## Vorhandene Apps übernehmen
 
 Projekte → „Vorhandene übernehmen“: Repository angeben und je Server den laufenden Portainer-Stack wählen

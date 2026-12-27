@@ -3,9 +3,9 @@ from flask import Blueprint, flash, jsonify, redirect, render_template, request,
 
 import re
 
-from . import azure, azure_guthaben, buero, db, gdrive, sicherung
+from . import azure, azure_guthaben, buero, db, gdrive, runner, sicherung
 from .clients import ApiError
-from .main import login_required
+from .main import _slugify, login_required
 
 bp = Blueprint("sicherung", __name__)
 
@@ -163,7 +163,9 @@ def umbenennen(pid):
     (Hetzner, DigitalOcean: als gültiger Hostname; Azure kann VMs nicht umbenennen)."""
     p = db.project(pid)
     name = " ".join(request.form.get("name", "").split())[:60]
-    if not p or p["data"].get("kind") != "server" or not name:
+    if p and name and p["data"].get("kind") != "server":
+        return _app_umbenennen(p, name)
+    if not p or not name:
         flash("Bitte einen Namen eintragen.", "fehler")
         return redirect(url_for("project", pid=pid))
     if any(x["name"] == name and x["id"] != pid for x in db.projects()):
@@ -182,6 +184,41 @@ def umbenennen(pid):
     db.add_log(pid, f"Umbenannt: „{alt}“ → „{name}“{beim}")
     flash(f"Umbenannt in „{name}“{beim}.", "ok")
     return redirect(url_for("project", pid=pid))
+
+
+def _app_umbenennen(p, name):
+    """App umbenennen: der Name in der Automatik sofort; auf Wunsch auch Repository und Stacks (Kurzname) im Hintergrund."""
+    pid, d = p["id"], p["data"]
+    zurueck = redirect(url_for("project", pid=pid))
+    ueberall, neu = request.form.get("ueberall") == "1", _slugify(request.form.get("kurz", "") or name)
+    andere = [x for x in db.projects() if x["id"] != pid]
+    fehler = ""
+    if d.get("kind") == "self":
+        fehler = "Die Deploy-Automatik kann sich nicht selbst umbenennen."
+    elif name != p["name"] and any(x["name"] == name for x in andere):
+        fehler = f"„{name}“ gibt es schon."
+    elif ueberall and not buero.ueberall_umbenennbar(d):
+        fehler = "Diese App lässt sich nur in der Automatik umbenennen."
+    elif ueberall and not neu:
+        fehler = "Bitte einen Kurznamen eintragen."
+    elif ueberall and any(x["slug"] == neu for x in andere):
+        fehler = f"Den Kurznamen „{neu}“ gibt es schon."
+    elif runner.is_running(pid):
+        fehler = "Für dieses Projekt läuft gerade etwas – bitte kurz warten."
+    if fehler:
+        flash(fehler, "fehler")
+        return zurueck
+    if name != p["name"]:
+        db.umbenennen(pid, name)
+        db.update_project_data(pid, name=name)
+        db.add_log(pid, f"Umbenannt: „{p['name']}“ → „{name}“")
+    if ueberall:
+        if not runner.rename(pid, neu):
+            flash("Für dieses Projekt läuft gerade etwas – bitte kurz warten.", "fehler")
+    else:
+        db.update_project_data(pid, umbenennen_fehler="")
+        flash(f"Umbenannt in „{name}“." if name != p["name"] else "Nichts geändert.", "ok")
+    return zurueck
 
 
 @bp.post("/projekt/<int:pid>/neu-anlegen")

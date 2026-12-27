@@ -30,6 +30,12 @@ def quelle():
     return (db.get_setting("buero_quelle") or QUELLE).strip()
 
 
+def ueberall_umbenennbar(d):
+    """Auch Repository und Stacks umbenennen? Nur bei Apps, die die Automatik selbst angelegt hat – nicht bei übernommenen Apps
+    (eigene Compose-Datei), Büros und dem Bauportal, von dem die Büros ihre Versionen holen."""
+    return not d.get("kind") and f"{d.get('owner')}/{d.get('slug')}".lower() != quelle().lower()
+
+
 def geheim(pid):
     try:
         return json.loads(db.get_setting(f"geheim_{pid}") or "{}")
