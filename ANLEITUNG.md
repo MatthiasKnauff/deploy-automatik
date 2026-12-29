@@ -17,7 +17,8 @@ Port ändern: in `docker-compose.yml` die Zeile `"8095:8000"`.
 
 - **Docker-Server**: je Server Portainer-Adresse, API-Schlüssel (Portainer → Benutzer → Access tokens),
   „Umgebungen laden“, Umgebung wählen, IP des Servers für den Proxy. Docker 1 und Docker 2 eintragen.
-- **GitHub**: klassisches Token mit `repo`, `workflow`, `write:packages` (Link steht daneben).
+- **GitHub**: klassisches Token mit `repo`, `workflow`, `write:packages` (Link steht daneben). Ein neues Token übernimmt die
+  Automatik beim Speichern auch in alle Portainer, die schon einen Eintrag für ghcr.io mit deinem Benutzernamen haben.
 - **Nginx Proxy Manager**: Adresse (meist Port 81), Anmelde-E-Mail und Passwort, Zertifikat
   (neues Let's Encrypt je Domain oder vorhandenes Wildcard-Zertifikat).
 
@@ -107,6 +108,12 @@ Projekt → „Umziehen …“: Test oder Produktiv wählen, neuen Server und Po
 werden mit Inhalt übertragen, der Stack startet am neuen Ort mit denselben Einstellungen und die Domain zeigt auf den
 neuen Server (bei anderem Proxy Manager wird der Eintrag dort neu angelegt). Wahlweise wird der alte Server aufgeräumt.
 Geht vor dem Start am neuen Ort etwas schief, läuft die App am alten Ort weiter.
+
+Hat der neue Server einen anderen Proxy Manager und zeigt die Domain noch nicht auf ihn, nennt die Seite vor dem Umzug den
+nötigen A-Eintrag. Ändern musst du ihn selbst beim Anbieter der Domain. Solange er fehlt, wartet der Schritt „Proxy-Host anlegen“
+und fordert kein Zertifikat an; danach geht es innerhalb einer Minute von selbst weiter.
+Läuft der Proxy Manager auf demselben Cloud-Server wie die App, leitet er an die interne Adresse des Servers weiter
+(meist `172.17.0.1`). Der Port der App bleibt so in der Firewall zu.
 
 ## Stack in Portainer neu angelegt
 

@@ -701,7 +701,11 @@ def project_move(pid):
             for e in errors:
                 flash(e, "fehler")
             return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers_waehlbar(), f=f)
-        if not runner.move(pid, w, target, port, f.get("aufraeumen") == "1"):
+        fehlt = runner.dns_vor_umzug(d, w, db.server(target))
+        if fehlt and f.get("dns_ok") != f"{w}>{target}":  # vorher sagen, was am DNS zu ändern ist – und erst dann umziehen
+            dns = {"domain": d[w]["domain"], "ziel": fehlt[0], "jetzt": fehlt[1], "ok": f"{w}>{target}"}
+            return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers_waehlbar(), f=f, dns=dns)
+        if not runner.move(pid, w, target, port, f.get("aufraeumen") == "1", f.get("ohne_warten") != "1"):
             flash("Für dieses Projekt läuft gerade etwas – bitte kurz warten.", "fehler")
         return redirect(url_for("project", pid=pid))
     return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers_waehlbar(), f={})

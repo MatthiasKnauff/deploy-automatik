@@ -246,11 +246,31 @@ class Portainer:
     def ensure_registry(self, username, token):
         """ghcr.io als Registry hinterlegen, damit auch private Images gezogen werden können."""
         for reg in self._req("GET", "/api/registries").json():
-            if reg.get("URL", "").rstrip("/") == "ghcr.io" and reg.get("Username", "") == username:
+            if reg.get("URL", "").rstrip("/") == "ghcr.io" and reg.get("Username", "").lower() == username.lower():
                 return reg["Id"], False
         body = {"Name": f"GitHub ghcr.io ({username})", "Type": 3, "URL": "ghcr.io",
                 "Authentication": True, "Username": username, "Password": token}
         return self._req("POST", "/api/registries", json=body).json().get("Id"), True
+
+    def registry_erneuern(self, username, token):
+        """Schon hinterlegten ghcr.io-Einträgen dieses Benutzers das aktuelle Token geben → Anzahl. Portainer verrät das
+        gespeicherte Token nicht, darum wird es immer gesetzt. Name und Adresse bleiben, neue Einträge entstehen hier nicht."""
+        n = 0
+        for reg in self._req("GET", "/api/registries").json():
+            if reg.get("URL", "").rstrip("/") == "ghcr.io" and reg.get("Username", "").lower() == username.lower():
+                self._req("PUT", f"/api/registries/{reg['Id']}",
+                          json={"Authentication": True, "Username": reg["Username"], "Password": token})
+                n += 1
+        return n
+
+    def bruecke(self, endpoint_id):
+        """Interne Adresse des Docker-Servers im Standardnetz (meist 172.17.0.1) – so erreichen Container veröffentlichte Ports,
+        ohne den Umweg über die öffentliche Adresse und deren Firewall."""
+        netz = self._req("GET", f"/api/endpoints/{endpoint_id}/docker/networks/bridge").json()
+        adressen = [x.get("Gateway") for x in (netz.get("IPAM") or {}).get("Config") or [] if ":" not in (x.get("Gateway") or ":")]
+        if not adressen:
+            raise ApiError("Docker nennt keine interne Adresse des Servers")
+        return adressen[0].split("/")[0]
 
     # ---- Volumes und Hilfscontainer
     def volumes(self, endpoint_id):

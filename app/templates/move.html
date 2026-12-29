@@ -21,7 +21,20 @@
   <input name="port" id="port" value="{{ f.get('port', '') }}" inputmode="numeric">
   <label class="check" style="margin-top:14px"><input type="checkbox" name="aufraeumen" value="1" {{ 'checked' if f.get('aufraeumen', '1') == '1' }}>
     Danach auf dem bisherigen Server aufräumen (Stack, Volumes, Images)</label>
-  <p class="row"><button>Umziehen</button> <a href="/projekt/{{ p.id }}">Abbrechen</a></p>
+  {% if dns %}
+  <div class="info" style="margin-top:14px">
+    <strong>Die Domain zeigt noch nicht auf den neuen Server</strong>
+    <p>{{ dns.domain }} zeigt {{ 'jetzt auf ' ~ dns.jetzt | join(', ') if dns.jetzt else 'bisher auf keine Adresse' }}, nach dem Umzug muss es <code>{{ dns.ziel }}</code> sein. Das änderst du selbst beim Anbieter der Domain:</p>
+    <ol>
+      <li>A-Eintrag für <code>{{ dns.domain }}</code> mit dem Wert <code>{{ dns.ziel }}</code> anlegen, TTL 300.</li>
+      <li>Gibt es für genau diesen Namen einen CNAME- oder AAAA-Eintrag, diesen löschen.</li>
+    </ol>
+    <p>Ab der Änderung ist die App unter der Domain nicht erreichbar, bis der Umzug fertig ist. Du kannst den Eintrag auch erst direkt nach dem Umzug ändern: Die Automatik prüft jede Minute und legt dann Proxy-Host und Zertifikat an.</p>
+    <label class="check"><input type="checkbox" name="ohne_warten" value="1" {{ 'checked' if f.get('ohne_warten') == '1' }}> Nicht auf den Eintrag warten (nur wenn die Domain absichtlich woanders hin zeigt, z. B. über Cloudflare)</label>
+    <input type="hidden" name="dns_ok" value="{{ dns.ok }}">
+  </div>
+  {% endif %}
+  <p class="row"><button>{{ 'Verstanden, umziehen' if dns else 'Umziehen' }}</button> <a href="/projekt/{{ p.id }}">Abbrechen</a></p>
 </form>
 <div class="panel small muted">
   <strong>Was passiert</strong>

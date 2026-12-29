@@ -1,12 +1,15 @@
 """Arbeitet die Einrichtungsschritte eines Projekts der Reihe nach ab."""
+import ipaddress
 import json
 import os
 import re
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlparse
 
-from . import db
+from . import cloud, db
 from .clients import ApiError, GitHub, Portainer, ProxyManager, interval_of
 from .generator import compose_template, eigene_vorlage, generate, generate_self, vorlage_ergaenzen
 
@@ -291,14 +294,84 @@ def step_build(c):
 
 def _registry(c, pt, srv):
     token = db.get_setting("github_token")
-    login, _ = c.gh.user()
+    login, scopes = c.gh.user()
     try:
         _, new = pt.ensure_registry(login, token)
         if new:
             c.log(f"{srv['name']}: Registry ghcr.io hinterlegt")
+        elif _darf_images(scopes):  # der Eintrag kann noch ein altes Token haben
+            pt.registry_erneuern(login, token)
     except ApiError as ex:
         c.log(f"Hinweis {srv['name']}: Registry ghcr.io nicht angelegt ({ex})")
     return login, token
+
+
+def _darf_images(scopes):
+    """Kann das Token Images laden? Bei unbekannten Rechten (kein klassisches Token) lieber nichts überschreiben."""
+    return "packages" in (scopes or "")
+
+
+def registries_erneuern(login, scopes, token):
+    """Ein neues GitHub-Token in alle Portainer übernehmen, die schon einen Eintrag für ghcr.io haben → (erneuert, Fehler)."""
+    if not _darf_images(scopes):
+        return [], ["Dem Token fehlt das Recht für Images – die Einträge in Portainer bleiben, wie sie sind"]
+
+    def einer(srv):
+        try:
+            return srv["name"], Portainer(srv["url"], srv["api_key"], srv["verify_tls"]).registry_erneuern(login, token), ""
+        except Exception as ex:  # noqa: BLE001 – ein Server, der nicht antwortet, hält die anderen nicht auf
+            return srv["name"], 0, str(ex)
+    server = db.servers_waehlbar()
+    if not server:
+        return [], []
+    with ThreadPoolExecutor(max_workers=len(server)) as pool:
+        erg = list(pool.map(einer, server))
+    return [n for n, zahl, _ in erg if zahl], [f"{n}: {f}" for n, _, f in erg if f]
+
+
+# ------------------------------------------------------------ Adressen
+def _oeffentlich(adresse):
+    try:
+        return ipaddress.ip_address((adresse or "").strip()).is_global
+    except ValueError:
+        return False
+
+
+def _proxy_ziel(c, srv, px):
+    """Adresse, an die der Proxy Manager die Domain weiterleitet. Läuft er auf demselben Cloud-Server wie die App, ist es die
+    interne: von der öffentlichen aus sperrt die Firewall den Port der App (Umzug auf Azure, 29.12.2026: 502 bzw. keine Antwort).
+    Kein Name wie host.docker.internal: der Proxy Manager löst Namen nur über DNS auf."""
+    if not _oeffentlich(srv["host"]) or urlparse(px["url"]).hostname not in (srv["host"], (srv.get("public") or "").strip()):
+        return srv["host"]
+    try:
+        return c.portainer(srv).bruecke(srv["endpoint_id"])
+    except ApiError as ex:
+        c.log(f"Hinweis {srv['name']}: interne Adresse nicht gefunden ({ex}) – Proxy-Host zeigt auf {srv['host']}")
+        return srv["host"]
+
+
+def dns_fehlt(domain, srv):
+    """Zeigt die Domain noch nicht auf diesen Server? → (nötige Adresse, jetzige Adressen), sonst None.
+    Ohne bekannte öffentliche Adresse lässt sich nichts prüfen (None)."""
+    ziel = next((a.strip() for a in (srv.get("public"), srv["host"]) if _oeffentlich(a)), "")
+    if not domain or not ziel:
+        return None
+    jetzt = cloud.zeigt_auf(domain)
+    return None if jetzt == [ziel] else (ziel, jetzt)
+
+
+def dns_vor_umzug(d, which, dst):
+    """Wie dns_fehlt, aber nur wenn der Umzug die Domain betrifft (anderer Proxy Manager)."""
+    if not d.get(f"{which}_proxy_id"):
+        return None
+    alt = d.get(f"{which}_proxy_npm") or (db.proxy_for_server(db.server(d[which]["server_id"])) or {}).get("id")
+    neu = (db.proxy_for_server(dst) or {}).get("id")
+    return dns_fehlt(d[which].get("domain"), dst) if alt != neu else None
+
+
+def dns_text(domain, ziel, jetzt):
+    return (f"Beim DNS-Anbieter der Domain einen A-Eintrag „{domain}“ → {ziel} anlegen (TTL 300) und CNAME- oder AAAA-Einträge "
+            f"für genau diesen Namen entfernen. " + (f"Zeigt jetzt auf {', '.join(jetzt)}." if jetzt else "Bisher gibt es keinen."))
 
 
 def std_user():
@@ -399,18 +472,25 @@ def _proxy(c, which):
     if not e.get("domain") and not old_id:
         raise Skip("keine Domain angegeben")
     px = c.npm_cfg(srv)
+    if e.get("domain") and c.p.get(f"{which}_dns_warten") and px["certificate"] == "new":
+        fehlt = dns_fehlt(e["domain"], srv)  # sonst lehnt Let's Encrypt ab, und nach mehreren Versuchen sperrt es zeitweise
+        if fehlt:
+            raise Wait(dns_text(e["domain"], *fehlt) + " Die Automatik prüft jede Minute und legt dann Proxy-Host und Zertifikat an.")
     npm = c.npm(npm_id=px["id"])
     result = "Domain entfernt"
     if e.get("domain"):
-        existing = npm.find_host(e["domain"])
+        existing, ziel = npm.find_host(e["domain"]), _proxy_ziel(c, srv, px)
         if existing:
-            if existing.get("forward_host") != srv["host"] or int(existing.get("forward_port", 0)) != int(e["host_port"]):
+            if existing.get("forward_host") not in (ziel, srv["host"]) or int(existing.get("forward_port", 0)) != int(e["host_port"]):
                 raise ApiError(f"{e['domain']} zeigt im Proxy Manager schon auf "
                                f"{existing.get('forward_host')}:{existing.get('forward_port')}.")
             new_id, result = existing["id"], f"{e['domain']} war schon richtig eingetragen"
+            if existing.get("forward_host") != ziel:
+                npm.update_forward(new_id, ziel, e["host_port"])
+                result = f"{e['domain']} zeigt jetzt auf {ziel}:{e['host_port']}"
         else:
-            host, note = npm.create_host(e["domain"], srv["host"], e["host_port"], px["certificate"], px["le_email"])
-            new_id, result = host.get("id"), f"{e['domain']} → {srv['host']}:{e['host_port']}"
+            host, note = npm.create_host(e["domain"], ziel, e["host_port"], px["certificate"], px["le_email"])
+            new_id, result = host.get("id"), f"{e['domain']} → {ziel}:{e['host_port']}"
             if note:
                 c.log(note)
                 result += " (ohne SSL, siehe Protokoll)"
@@ -420,7 +500,8 @@ def _proxy(c, which):
     if old_id and (old_id != new_id or old_npm != px["id"]):
         c.npm(npm_id=old_npm).delete_host(old_id)
         c.log(f"Bisherigen Proxy-Host {old_dom or old_id} entfernt")
-    c.save(**{key_id: new_id, key_dom: e.get("domain") or None, f"{which}_proxy_npm": px["id"] if new_id else None})
+    c.save(**{key_id: new_id, key_dom: e.get("domain") or None, f"{which}_proxy_npm": px["id"] if new_id else None,
+              f"{which}_dns_warten": None})
     return result
 
 
@@ -602,8 +683,9 @@ def apply_settings(pid, changes, keys_changed, private=None):
                                                           _auth(c), interval_of(e))
                         c.log(f"{label}: {_poll_text(e)}")
                 if ch["port"] and not ch["domain"] and c.p.get(f"{which}_proxy_id"):
-                    c.npm_of(which).update_forward(c.p[f"{which}_proxy_id"], srv["host"], e["host_port"])
-                    c.log(f"{label}: Proxy-Host zeigt jetzt auf {srv['host']}:{e['host_port']}")
+                    ziel = _proxy_ziel(c, srv, c.npm_cfg(srv, c.p.get(f"{which}_proxy_npm")))
+                    c.npm_of(which).update_forward(c.p[f"{which}_proxy_id"], ziel, e["host_port"])
+                    c.log(f"{label}: Proxy-Host zeigt jetzt auf {ziel}:{e['host_port']}")
                 if ch["domain"]:
                     db.set_step(pid, f"{which}_proxy", "offen", "")
         except Exception as ex:  # noqa: BLE001
@@ -806,7 +888,7 @@ def _volume_kopieren(pid, ps, es, quelle, pd, ed, ziel):
             os.remove(tmp)
 
 
-def move(pid, which, target_sid, port, remove_old):
+def move(pid, which, target_sid, port, remove_old, dns_warten=True):
     """Ein Ziel (Test oder Produktiv) eines Projekts komplett auf einen anderen Docker-Server umziehen:
     alten Stack anhalten, alle Volumes mit Daten übertragen, Stack auf dem neuen Server anlegen, Proxy-Host umstellen,
     danach den alten Server aufräumen. Geht etwas vor dem neuen Start schief, läuft die App am alten Ort weiter."""
@@ -814,11 +896,11 @@ def move(pid, which, target_sid, port, remove_old):
         if pid in _running:
             return False
         _running.add(pid)
-    threading.Thread(target=_move, args=(pid, which, target_sid, port, remove_old), daemon=True).start()
+    threading.Thread(target=_move, args=(pid, which, target_sid, port, remove_old, dns_warten), daemon=True).start()
     return True
 
 
-def _move(pid, which, target_sid, port, remove_old):
+def _move(pid, which, target_sid, port, remove_old, dns_warten=True):
     c = Ctx(pid)
     label = "Test" if which == "test" else "Produktiv"
     e, src = c.env(which)
@@ -897,8 +979,9 @@ def _move(pid, which, target_sid, port, remove_old):
                 old_npm = c.p.get(f"{which}_proxy_npm") or (db.proxy_for_server(src) or {}).get("id")
                 new_px = db.proxy_for_server(dst)
                 if new_px and old_npm == new_px["id"]:
-                    c.npm(npm_id=new_px["id"]).update_forward(pid_, dst["host"], port)
-                    c.log(f"Umzug {label}: Proxy-Host {e.get('domain')} zeigt jetzt auf {dst['host']}:{port}")
+                    ziel = _proxy_ziel(c, dst, new_px)
+                    c.npm(npm_id=new_px["id"]).update_forward(pid_, ziel, port)
+                    c.log(f"Umzug {label}: Proxy-Host {e.get('domain')} zeigt jetzt auf {ziel}:{port}")
                 elif new_px:
                     # anderer Proxy Manager: alten Eintrag (samt eigenem Zertifikat) entfernen, dann neu anlegen
                     old = c.npm(npm_id=old_npm)
@@ -911,8 +994,15 @@ def _move(pid, which, target_sid, port, remove_old):
                                 and not old.cert_in_use(cert_id):
                             old.delete_certificate(cert_id)
                         c.log(f"Umzug {label}: Proxy-Host im bisherigen Proxy Manager entfernt")
-                    c.save(**{f"{which}_proxy_id": None, f"{which}_proxy_domain": None, f"{which}_proxy_npm": None})
+                    c.save(**{f"{which}_proxy_id": None, f"{which}_proxy_domain": None, f"{which}_proxy_npm": None,
+                              f"{which}_dns_warten": dns_warten or None})
                     c.log(f"Umzug {label}: " + _proxy(c, which))
+            except Wait as ex:
+                key = f"{which}_proxy"
+                if key not in [s["key"] for s in db.steps(pid)]:  # übernommene Apps haben den Schritt nicht
+                    db.steps_neu(pid, [(key, dict(STEPS)[key])])
+                db.set_step(pid, key, "wartet", str(ex))
+                c.log(f"Umzug {label}: wartet auf den DNS-Eintrag. {ex}")
             except Exception as ex:  # noqa: BLE001
                 db.set_step(pid, f"{which}_proxy", "fehler", f"nach dem Umzug: {ex}")
                 c.log(f"✗ Umzug {label}: Proxy-Host nicht umgestellt: {ex} – auf der Projektseite „Erneut versuchen“")

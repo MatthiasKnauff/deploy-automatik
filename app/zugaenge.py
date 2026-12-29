@@ -7,7 +7,7 @@ import time
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from . import azure, azure_guthaben, cloud, db, gdrive, melden
+from . import azure, azure_guthaben, cloud, db, gdrive, melden, runner
 from .clients import ApiError, GitHub, Portainer, ProxyManager
 from .main import login_required
 
@@ -204,6 +204,12 @@ def token():
         if k == "github_token" and not db.get_setting("github_owner"):
             db.set_setting("github_owner", GitHub(t).user()[0])
         flash(f"Gespeichert und geprüft: {text}", "ok")
+        if k == "github_token":
+            erneuert, fehler = runner.registries_erneuern(*GitHub(t).user(), t)
+            if erneuert:
+                flash("Neues Token auch in Portainer übernommen: " + ", ".join(erneuert), "ok")
+            for x in fehler:
+                flash(f"Token in Portainer nicht erneuert – {x}", "fehler")
     else:
         flash("Gespeichert.", "ok")
     return redirect(url_for("zugaenge.zugaenge"))
