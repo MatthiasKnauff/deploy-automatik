@@ -707,6 +707,18 @@ def project_move(pid):
     return render_template("move.html", p=p, d=d, envs=envs, servers=db.servers_waehlbar(), f={})
 
 
+@app.post("/projekt/<int:pid>/stack-zuordnen")
+@login_required
+def project_stack_zuordnen(pid):
+    """Portainer-Stack neu zuordnen, nachdem er in Portainer neu angelegt wurde (neue Nummer, der Link ging ins Leere)."""
+    p, w = db.project(pid), request.form.get("ziel")
+    if not p or w not in ("test", "prod") or not p["data"].get(w):
+        return redirect("/")
+    for art, text in runner.stack_zuordnen(pid, w):
+        flash(text, art)
+    return redirect(url_for("project", pid=pid))
+
+
 @app.post("/projekt/<int:pid>/ziel-server")
 @login_required
 def project_ziel_server(pid):

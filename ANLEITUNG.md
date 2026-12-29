@@ -108,6 +108,12 @@ werden mit Inhalt übertragen, der Stack startet am neuen Ort mit denselben Eins
 neuen Server (bei anderem Proxy Manager wird der Eintrag dort neu angelegt). Wahlweise wird der alte Server aufgeräumt.
 Geht vor dem Start am neuen Ort etwas schief, läuft die App am alten Ort weiter.
 
+## Stack in Portainer neu angelegt
+
+Wurde ein Stack in Portainer gelöscht und neu angelegt, hat er dort eine neue Nummer und der Link „Portainer-Stack“ geht ins
+Leere. Projektseite → Ziele → „Stack neu zuordnen“ sucht ihn über seinen Namen und merkt sich die neue Nummer. An Stack und
+Daten ändert sich nichts. Gemeldet wird auch, wenn der Stack neue Versionen nicht mehr von selbst holt.
+
 ## App umbenennen
 
 Auf der Projektseite den Stift neben dem Namen anklicken. Ohne Haken ändert sich nur der Name in der Deploy-Automatik.

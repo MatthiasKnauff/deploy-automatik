@@ -343,6 +343,46 @@ def _stack(c, which):
     return f"Stack {name} auf {srv['name']} läuft – {url}{data} ({_poll_text(e)})"
 
 
+def stack_zuordnen(pid, which):
+    """Stack in Portainer über seinen Namen suchen und seine Nummer merken – nötig, wenn er dort gelöscht und neu angelegt wurde.
+    Liest in Portainer nur, ändert dort nichts. Gibt [(Art, Text)] für die Meldungen zurück."""
+    label = "Test" if which == "test" else "Produktiv"
+    with _running_lock:
+        if pid in _running:
+            return [("fehler", "Die Deploy-Automatik arbeitet gerade an diesem Projekt – bitte kurz warten.")]
+        _running.add(pid)
+    try:
+        c = Ctx(pid)
+        e, srv = c.env(which)
+        if not srv:
+            return [("fehler", f"{label}: Der Server steht nicht mehr unter Zugänge.")]
+        key, name = f"{which}_stack_id", _stack_name(c, which)
+        st, alt = c.portainer(srv).find_stack(name, srv["endpoint_id"]), c.p.get(key)
+        if not st:
+            return [("fehler", f"{label}: Portainer auf {srv['name']} verwaltet keinen Stack „{name}“. Laufen seine Container trotzdem, "
+                               "wurde er außerhalb von Portainer angelegt oder heißt anders. Es wurde nichts geändert.")]
+        if st["Id"] == alt:
+            out = [("ok", f"{label}: Stack {name} ist schon richtig zugeordnet (Nummer {alt}).")]
+        else:
+            c.save(**{key: st["Id"]})
+            c.log(f"{label}: Stack {name} neu zugeordnet (Nummer {alt or 'keine'} → {st['Id']})")
+            out = [("ok", f"{label}: Stack {name} neu zugeordnet (Nummer {alt or 'keine'} → {st['Id']}).")]
+        if e.get("stack_type") != "file":   # holt der Stack neue Versionen noch von selbst?
+            git, ref = st.get("GitConfig") or {}, _ref(c, which)
+            if not git.get("URL"):
+                out.append(("fehler", f"{label}: Der Stack hängt nicht am Repository – neue Versionen kommen dort nicht an."))
+            elif git.get("ReferenceName") != ref:
+                out.append(("fehler", f"{label}: Der Stack holt „{git.get('ReferenceName') or 'den Hauptzweig'}“ statt „{ref}“."))
+            elif interval_of(e) and not (st.get("AutoUpdate") or {}).get("Interval"):
+                out.append(("fehler", f"{label}: Automatisches Abfragen ist in Portainer aus – neue Versionen nur von Hand (GitOps updates)."))
+        return out
+    except ApiError as ex:
+        return [("fehler", f"{label}: {ex}")]
+    finally:
+        with _running_lock:
+            _running.discard(pid)
+
+
 def _poll_text(e):
     n = int(e.get("poll", 1) or 0)
     return "automatisches Abfragen aus – Updates in Portainer von Hand" if n == 0 else \

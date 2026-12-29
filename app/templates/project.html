@@ -109,6 +109,17 @@
         </form>
       </details>
       {% endfor %}
+      {% if d.kind not in ('self', 'buero') and (d.test_stack_id or d.prod_stack_id) %}
+      <details class="small" style="margin:8px 0">
+        <summary>Portainer-Link geht ins Leere? Stack neu zuordnen</summary>
+        <div class="row" style="margin-top:6px">
+          {% for w, label in [('test', 'Test'), ('prod', 'Produktiv')] if d[w] and d.get(w ~ '_stack_id') %}
+          <form method="post" action="/projekt/{{ p.id }}/stack-zuordnen"><input type="hidden" name="ziel" value="{{ w }}"><button class="klein">{{ label }} neu zuordnen</button></form>
+          {% endfor %}
+          <span class="muted">Sucht den Stack in Portainer über seinen Namen. An Stack und Daten ändert sich nichts.</span>
+        </div>
+      </details>
+      {% endif %}
       <p class="small muted" style="margin-bottom:0">{{ TEMPLATES[d.template] }}{% if d.container_port %} · Container-Port {{ d.container_port }}{% endif %}{% if d.volume_path %} · Daten in {{ d.volume_path }}{% endif %} · {{ 'privat' if d.private else 'öffentlich' }}</p>
     </div>
     <div class="panel">
