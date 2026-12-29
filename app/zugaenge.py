@@ -205,9 +205,14 @@ def token():
             db.set_setting("github_owner", GitHub(t).user()[0])
         flash(f"Gespeichert und geprüft: {text}", "ok")
         if k == "github_token":
-            erneuert, fehler = runner.registries_erneuern(*GitHub(t).user(), t)
+            wer = GitHub(t).user()
+            erneuert, fehler = runner.registries_erneuern(*wer, t)
+            stacks, fehler2 = runner.git_anmeldungen_erneuern(*wer, t)
+            fehler += fehler2
             if erneuert:
                 flash("Neues Token auch in Portainer übernommen: " + ", ".join(erneuert), "ok")
+            if stacks:
+                flash("Private Repositorys holt Portainer jetzt mit dem neuen Token: " + ", ".join(stacks), "ok")
             for x in fehler:
                 flash(f"Token in Portainer nicht erneuert – {x}", "fehler")
     else:

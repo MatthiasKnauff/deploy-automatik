@@ -457,7 +457,8 @@ def project_edit(pid):
                 flash(e, "fehler")
             return render_template("edit.html", p=p, d=d, envs=envs, is_self=is_self, f=f, std=runner.std_user(), hosts=hosts)
         private = (f.get("visibility") == "private") if f.get("visibility") else bool(d.get("private"))
-        vis_changed = private != bool(d.get("private"))
+        # privat und sonst nichts geändert: Zugangsdaten in Portainer noch einmal eintragen (falls es beim ersten Mal nicht ging)
+        vis_changed = private != bool(d.get("private")) or (private and bool(f.get("visibility")) and not changes and not link)
         for w, h in link.items():
             label = "Test" if w == "test" else "Produktiv"
             new[w]["domain"] = h["domain"] if h else ""
@@ -473,7 +474,8 @@ def project_edit(pid):
             flash("Nichts geändert.", "ok")
             return redirect(url_for("project", pid=pid))
         if vis_changed:
-            db.add_log(pid, f"Repository wird {'privat' if private else 'öffentlich'} gestellt")
+            db.add_log(pid, "Zugangsdaten für das private Repository werden neu eingetragen" if private and d.get("private")
+                       else f"Repository wird {'privat' if private else 'öffentlich'} gestellt")
         keys_after = set().union(*[set(new[w].get("env") or {}) for w in envs])
         db.update_project_data(pid, **new)
         for w, ch in changes.items():

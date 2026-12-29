@@ -18,7 +18,9 @@ Port ändern: in `docker-compose.yml` die Zeile `"8095:8000"`.
 - **Docker-Server**: je Server Portainer-Adresse, API-Schlüssel (Portainer → Benutzer → Access tokens),
   „Umgebungen laden“, Umgebung wählen, IP des Servers für den Proxy. Docker 1 und Docker 2 eintragen.
 - **GitHub**: klassisches Token mit `repo`, `workflow`, `write:packages` (Link steht daneben). Ein neues Token übernimmt die
-  Automatik beim Speichern auch in alle Portainer, die schon einen Eintrag für ghcr.io mit deinem Benutzernamen haben.
+  Automatik beim Speichern auch in alle Portainer, die schon einen Eintrag für ghcr.io mit deinem Benutzernamen haben,
+  und in die Stacks privater Projekte. Holt Portainer ein privates Repository nicht: „Einstellungen bearbeiten“ öffnen und
+  ohne Änderung speichern, dann trägt sie die Anmeldung neu ein.
 - **Nginx Proxy Manager**: Adresse (meist Port 81), Anmelde-E-Mail und Passwort, Zertifikat
   (neues Let's Encrypt je Domain oder vorhandenes Wildcard-Zertifikat).
 

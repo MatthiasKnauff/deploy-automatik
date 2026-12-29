@@ -329,6 +329,30 @@ def registries_erneuern(login, scopes, token):
     return [n for n, zahl, _ in erg if zahl], [f"{n}: {f}" for n, _, f in erg if f]
 
 
+def git_anmeldungen_erneuern(login, scopes, token):
+    """Ein neues GitHub-Token in die Stacks aller privaten Projekte übernehmen → (erneuert, Fehler). Mit dem alten holt Portainer
+    keine neuen Versionen mehr, sobald es abläuft oder gelöscht ist."""
+    aufgaben = [(p["name"], "Test" if w == "test" else "Produktiv", p["data"][f"{w}_stack_id"], db.server(p["data"][w]["server_id"]))
+                for p in db.projects() if p["data"].get("private")
+                for w in ("test", "prod") if p["data"].get(w) and p["data"].get(f"{w}_stack_id") and p["data"][w].get("stack_type") != "file"]
+    aufgaben = [a for a in aufgaben if a[3]]
+    if not aufgaben:
+        return [], []
+    if "repo" not in [s.strip() for s in (scopes or "").split(",")]:
+        return [], ["Dem Token fehlt das Recht „repo“ – die Stacks privater Projekte behalten das bisherige"]
+
+    def einer(a):
+        name, label, stack_id, srv = a
+        try:
+            Portainer(srv["url"], srv["api_key"], srv["verify_tls"]).update_git_stack(stack_id, srv["endpoint_id"], (login, token))
+            return f"{name} {label}", ""
+        except Exception as ex:  # noqa: BLE001
+            return f"{name} {label}", str(ex)
+    with ThreadPoolExecutor(max_workers=min(8, len(aufgaben))) as pool:
+        erg = list(pool.map(einer, aufgaben))
+    return [n for n, f in erg if not f], [f"{n}: {f}" for n, f in erg if f]
+
+
 # ------------------------------------------------------------ Adressen
 def _oeffentlich(adresse):
     try:
@@ -670,8 +694,7 @@ def apply_settings(pid, changes, keys_changed, private=None):
                 git = e.get("stack_type") != "file"
                 neu = ch["port"] or ch["env"] or ch.get("user")
                 if ch.get("poll") and stack_id and git and not neu:
-                    c.portainer(srv).update_git_stack(stack_id, srv["endpoint_id"], _ref(c, which), _stack_env(e),
-                                                      _auth(c), interval_of(e))
+                    c.portainer(srv).update_git_stack(stack_id, srv["endpoint_id"], _auth(c) or "behalten", interval_of(e))
                     c.log(f"{label}: {_poll_text(e)}")
                 if neu and stack_id:
                     _redeploy(c, which, _stack_env(e))
@@ -679,8 +702,7 @@ def apply_settings(pid, changes, keys_changed, private=None):
                     if ch.get("user") and e.get("std_user"):
                         _check_std_user(c, which)
                     if ch.get("poll") and git:
-                        c.portainer(srv).update_git_stack(stack_id, srv["endpoint_id"], _ref(c, which), _stack_env(e),
-                                                          _auth(c), interval_of(e))
+                        c.portainer(srv).update_git_stack(stack_id, srv["endpoint_id"], _auth(c) or "behalten", interval_of(e))
                         c.log(f"{label}: {_poll_text(e)}")
                 if ch["port"] and not ch["domain"] and c.p.get(f"{which}_proxy_id"):
                     ziel = _proxy_ziel(c, srv, c.npm_cfg(srv, c.p.get(f"{which}_proxy_npm")))
@@ -1207,13 +1229,15 @@ def _set_visibility(c, private):
         if not stack_id or not srv or e.get("stack_type") == "file":
             continue
         label = "Test" if which == "test" else "Produktiv"
-        pt = c.portainer(srv)
-        login, token = c.gh.user()[0], db.get_setting("github_token")
-        if private:
-            _registry(c, pt, srv)  # falls die Images mit privat werden, kann Portainer sie trotzdem holen
-        pt.update_git_stack(stack_id, srv["endpoint_id"], _ref(c, which), _stack_env(e),
-                            (login, token) if private else None, interval_of(e))
-        c.log(f"{label}: Portainer-Stack holt das Repository jetzt {'mit' if private else 'ohne'} Zugangsdaten")
+        try:
+            pt = c.portainer(srv)
+            if private:
+                _registry(c, pt, srv)  # falls die Images mit privat werden, kann Portainer sie trotzdem holen
+            pt.update_git_stack(stack_id, srv["endpoint_id"], _auth(c))
+            c.log(f"{label}: Portainer-Stack holt das Repository jetzt {'mit' if private else 'ohne'} Zugangsdaten")
+        except ApiError as ex:  # das andere Ziel trotzdem umstellen
+            c.log(f"✗ {label}: Zugangsdaten für das Repository in Portainer nicht {'eingetragen' if private else 'entfernt'} – {ex}. "
+                  "Noch einmal: „Einstellungen bearbeiten“ öffnen und speichern")
 
 
 def resume():

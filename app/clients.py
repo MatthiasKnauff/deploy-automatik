@@ -422,14 +422,23 @@ class Portainer:
         return (f"{self.url}/api/stacks/create/standalone/repository?endpointId={endpoint_id}",
                 f"{self.url}/api/stacks?type=2&method=repository&endpointId={endpoint_id}")
 
-    def update_git_stack(self, stack_id, endpoint_id, ref, env, auth=None, interval="1m"):  # noqa: PLR0913
-        """Einstellungen eines Git-Stacks ändern, ohne neu auszurollen – v. a. das automatische Abfragen.
-        Portainer übernimmt dabei auch Umgebung und Zugangsdaten, darum werden sie immer mitgeschickt."""
-        body = {"autoUpdate": auto_update(interval), "env": [{"name": k, "value": str(v)} for k, v in env.items()],
-                "prune": False, "repositoryReferenceName": ref, "repositoryAuthentication": bool(auth),
+    def update_git_stack(self, stack_id, endpoint_id, auth="behalten", interval="behalten"):
+        """Git-Anmeldung und/oder automatisches Abfragen eines Stacks ändern, ohne neu auszurollen. Portainer ersetzt dabei alle
+        Einstellungen, darum geht alles Übrige (Umgebung, Zweig, Webhook) so zurück, wie es dort steht.
+        auth: (Benutzer, Token), None = ohne Anmeldung, "behalten" = wie bisher (leeres Kennwort heißt: gespeichertes behalten)."""
+        st = self.stack(stack_id)
+        git, bisher = st.get("GitConfig") or {}, st.get("AutoUpdate") or None
+        if auth == "behalten":
+            alt = git.get("Authentication")
+            auth = (alt.get("Username") or "", "") if alt else None
+        if interval != "behalten":
+            hook = (bisher or {}).get("Webhook")
+            bisher = {**(auto_update(interval) or {}), **({"webhook": hook} if hook else {})} or None
+        body = {"autoUpdate": bisher, "env": st.get("Env") or [], "prune": bool((st.get("Option") or {}).get("Prune")),
+                "repositoryReferenceName": git.get("ReferenceName") or "", "repositoryAuthentication": bool(auth),
                 "repositoryUsername": auth[0] if auth else "", "repositoryPassword": auth[1] if auth else "",
-                "tlsSkipVerify": False}
-        self._req("PUT", f"/api/stacks/{stack_id}/git", params={"endpointId": endpoint_id}, json=body)
+                "tlsSkipVerify": bool(git.get("TLSSkipVerify"))}
+        self._req("POST", f"/api/stacks/{stack_id}/git", params={"endpointId": endpoint_id}, json=body, timeout=120)
 
     def redeploy_git_stack(self, stack_id, endpoint_id, ref, env, auth=None):
         """Stack mit neuer Umgebung neu ausrollen (Portainer speichert die Umgebung dabei mit)."""
