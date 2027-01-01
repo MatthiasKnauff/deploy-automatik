@@ -149,7 +149,23 @@ def ordner_wurzel():
 
 
 def ordner_server(sid, name):
-    return ordner(f"{name} (#{sid})", ordner_wurzel())
+    """Sicherungsordner eines Servers → id. Maßgeblich ist die Nummer „(#7)“, nicht der Name: nach dem Umbenennen des Servers
+    wird der vorhandene Ordner mit umbenannt. Gibt es schon mehrere Ordner zur Nummer, kommen alle Sicherungen in einen
+    (der leere alte Ordner bleibt liegen – darin könnten eigene Dateien sein, die die Automatik nicht sieht)."""
+    wurzel, soll, ende = ordner_wurzel(), f"{name} (#{sid})", f"(#{sid})"
+    j = _req("GET", "/files", params={"q": f"mimeType = '{FOLDER}' and trashed = false and '{wurzel}' in parents",
+                                      "orderBy": "createdTime", "fields": "files(id,name)", "pageSize": 1000}).json()
+    da = [f for f in j.get("files") or [] if f["name"].endswith(ende)]
+    if not da:
+        return ordner(soll, wurzel)
+    ziel = next((f for f in da if f["name"] == soll), da[0])
+    if ziel["name"] != soll:
+        _req("PATCH", f"/files/{ziel['id']}", json={"name": soll})
+    for alt in da:
+        if alt["id"] != ziel["id"]:
+            for f in dateien(alt["id"]):
+                _req("PATCH", f"/files/{f['id']}", json={}, params={"addParents": ziel["id"], "removeParents": alt["id"]})
+    return ziel["id"]
 
 
 def dateien(ordner_id):
